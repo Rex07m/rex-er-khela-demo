@@ -862,7 +862,35 @@
 .tc-front-bottom {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: 0.45rem;
+}
+
+.tc-front-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.tc-watch-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.3rem 0.68rem;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 42, 66, 0.24);
+  border: 1px solid rgba(255, 42, 66, 0.65);
+  color: #ffffff;
+  font-family: var(--font-ui);
+  font-size: 0.72rem;
+  font-weight: 600;
+  transition: background-color 0.18s ease, transform 0.18s ease;
+}
+
+.tc-watch-pill:hover {
+  background: rgba(255, 42, 66, 0.85);
+  transform: translateY(-1px);
 }
 
 .tc-front-sub {
@@ -905,10 +933,22 @@
 
 .gallery-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
-  gap: 1.35rem;
+  grid-template-columns: 1fr;
+  gap: 1.25rem;
   margin-top: 2rem;
   perspective: 1100px;
+}
+
+@media (min-width: 640px) {
+  .gallery-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1120px) {
+  .gallery-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 .tilt-card {

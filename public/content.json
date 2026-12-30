@@ -74,11 +74,21 @@
       "id": "story-reel",
       "title": "Bengali Gaming Storytelling Reel",
       "format": "Instagram Reel · 9:16",
-      "category": "Reels",
+      "category": "Storytelling",
       "caption": "High-retention Bengali commentary and kinetic editing built to spark shares among gaming squads.",
       "hook": "0–3s visual hook + comedic Bengali pacing + clean loop ending.",
-      "image": "/assets/rex-creator-optimized.jpg",
-      "instagramUrl": "https://www.instagram.com/rexerkhela/"
+      "image": "/assets/reel-1-storytelling.jpg",
+      "instagramUrl": "https://www.instagram.com/reel/Dgxj7_zSoy4/?dmpr=MzRlODBiNWFlZA==&avpt=MzRlODBiNWFlZA=="
+    },
+    {
+      "id": "gaming-culture",
+      "title": "Bengali Gaming & Culture",
+      "format": "Instagram Reel · 9:16",
+      "category": "Gaming & Culture",
+      "caption": "Blending global gaming hype with relatable Bengali humor, commentary, and pop-culture takes.",
+      "hook": "Viral gaming headline + punchy Bengali delivery + comment-bait question.",
+      "image": "/assets/reel-2-culture.jpg",
+      "instagramUrl": "https://www.instagram.com/reel/DgDJs7HS8jC/?bqrl=MzRlODBiNWFlZA==&avpt=MzRlODBiNWFlZA=="
     },
     {
       "id": "bangaliana-smp",
@@ -87,18 +97,18 @@
       "category": "SMP & Community",
       "caption": "Live multiplayer world arcs connecting Bangla Gamers across Instagram Reels, YouTube, and Discord.",
       "hook": "Live server drama distilled into fast vertical highlight stories.",
-      "image": "/assets/rex-og.png",
-      "instagramUrl": "https://www.instagram.com/rexerkhela/"
+      "image": "/assets/reel-3-smp.png",
+      "instagramUrl": "https://www.instagram.com/reel/DewwJ5-vnZv/?hvrq=MzRlODBiNWFlZA==&avpt=MzRlODBiNWFlZA=="
     },
     {
       "id": "native-integration",
       "title": "Gameplay-First Gear & App Showcase",
       "format": "Sponsored Reel + Stories",
-      "category": "Brand Format",
-      "caption": "Organic product integration woven directly into an in-match challenge with clear Story CTA link stickers.",
-      "hook": "In-game challenge → natural product reveal → direct swipe link.",
-      "image": "/assets/rex-creator-optimized.jpg",
-      "instagramUrl": "https://www.instagram.com/rexerkhela/"
+      "category": "Creator & Gear",
+      "caption": "Organic creator perspective and product storytelling woven naturally into real gaming conversations.",
+      "hook": "Relatable creator hook → honest value breakdown → clear CTA link.",
+      "image": "/assets/reel-4-showcase.jpg",
+      "instagramUrl": "https://www.instagram.com/reel/DhN0jIKyn1T/?bqrl=MzRlODBiNWFlZA==&avpt=MzRlODBiNWFlZA=="
     }
   ],
   "brandWork": {

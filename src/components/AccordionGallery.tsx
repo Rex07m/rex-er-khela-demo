@@ -41,9 +41,10 @@ export interface AccordionGalleryProps {
 }
 
 const DEFAULT_ITEMS: AccordionGalleryItem[] = [
-  { image: "/assets/rex-creator-optimized.jpg", label: "Bengali Storytelling Reels", link: "#" },
-  { image: "/assets/rex-og.png", label: "Bangaliana SMP", link: "#" },
-  { image: "/assets/bengal-heritage-bg.jpg", label: "Bengali Heritage", link: "#" },
+  { image: "/assets/reel-1-storytelling.jpg", label: "Bengali Gaming Storytelling Reel", link: "#" },
+  { image: "/assets/reel-2-culture.jpg", label: "Bengali Gaming & Culture", link: "#" },
+  { image: "/assets/reel-3-smp.png", label: "Bangaliana SMP Community Lore", link: "#" },
+  { image: "/assets/reel-4-showcase.jpg", label: "Gameplay-First Gear & App Showcase", link: "#" },
 ];
 
 const AccordionGallery = ({

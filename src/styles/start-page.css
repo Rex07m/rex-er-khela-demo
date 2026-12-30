@@ -8,36 +8,34 @@
   --start-border: rgba(255, 255, 255, 0.14);
 }
 
-/* Full-Bleed Bengal Heritage Image Backdrop + Restored Ambient Crimson & Cyan Lights */
+/* Deep Obsidian Darkroom Backdrop + Subtle Blurred Bengal Aura + Restored Ambient Lights */
 .start-heritage-backdrop {
   position: fixed;
   inset: 0;
   z-index: 0;
   pointer-events: none;
   overflow: hidden;
+  background: #020205;
 }
 
 .start-heritage-img {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center 35%;
-  filter: brightness(0.56) contrast(1.05);
+  object-position: center 48%;
+  opacity: 0.28;
+  transform: scale(1.08);
+  filter: blur(22px) brightness(0.68) saturate(1.18);
 }
 
 .start-heritage-vignette {
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(circle at 16% 18%, rgba(255, 42, 66, 0.28), transparent 46%),
-    radial-gradient(circle at 84% 24%, rgba(44, 230, 255, 0.2), transparent 46%),
-    radial-gradient(circle at 52% 88%, rgba(255, 42, 66, 0.18), transparent 50%),
-    linear-gradient(
-      180deg,
-      rgba(2, 2, 5, 0.48) 0%,
-      rgba(2, 2, 5, 0.58) 52%,
-      rgba(2, 2, 5, 0.82) 100%
-    );
+    radial-gradient(circle at 18% 22%, rgba(255, 42, 66, 0.26), transparent 44%),
+    radial-gradient(circle at 82% 24%, rgba(44, 230, 255, 0.16), transparent 44%),
+    radial-gradient(circle at 50% 88%, rgba(255, 42, 66, 0.18), transparent 48%),
+    radial-gradient(circle at 50% 50%, transparent 32%, rgba(2, 2, 5, 0.78) 100%);
 }
 
 /* Interactive React Bits <ShapeGrid /> Overlay */
@@ -161,14 +159,17 @@
 }
 
 .start-techtext-wrap {
-  width: min(100%, 660px);
+  width: min(100%, 680px);
   height: clamp(86px, 12vw, 148px);
   padding: 0.2rem 0.6rem;
-  border-radius: 18px;
-  background: rgba(4, 3, 8, 0.48);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-  filter: drop-shadow(0 6px 22px rgba(0, 0, 0, 0.82));
+  border-radius: 24px;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(2, 2, 5, 0.56) 0%,
+    rgba(2, 2, 5, 0.22) 55%,
+    transparent 82%
+  );
+  filter: drop-shadow(0 6px 26px rgba(0, 0, 0, 0.92));
 }
 
 /* Expanded Full-Bleed Overlay Card */

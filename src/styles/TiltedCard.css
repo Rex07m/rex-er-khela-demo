@@ -58,6 +58,7 @@
   display: block;
   max-width: none;
   object-fit: cover;
+  object-position: center 32%;
   pointer-events: none;
 }
 

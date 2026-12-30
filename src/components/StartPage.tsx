@@ -33,10 +33,10 @@ export function StartPage({
 
   return (
     <div className="start-page start-theme-bengal">
-      {/* Bengal Heritage Full-Bleed Background + Restored Crimson & Cyan Ambient Lighting */}
+      {/* Deep Obsidian Ambient Backdrop with Soft Dark Bengal Heritage Glow */}
       <div className="start-heritage-backdrop" aria-hidden="true">
         <img
-          src="/assets/bengal-heritage-bg.jpg"
+          src="/assets/bengal-heritage-noir.jpg"
           alt=""
           className="start-heritage-img"
         />
@@ -48,16 +48,16 @@ export function StartPage({
         <ShapeGrid
           shape="square"
           direction="diagonal"
-          lineColor="rgba(255, 255, 255, 0.12)"
+          lineColor="rgba(255, 255, 255, 0.085)"
           hoverColor="#ff2a42"
           hoverFillColor="#ff5c72"
-          fillOpacity={0.18}
+          fillOpacity={0.2}
           cellSize={40}
           speed={0.5}
           tiltX={0}
           tiltY={0}
           rainbow={false}
-          glow={0.42}
+          glow={0.45}
           clickCascade={true}
           intro={true}
           fade={0.85}
@@ -101,14 +101,14 @@ export function StartPage({
       {/* Single Clean Scroll-To-Expand Screen */}
       <section className="start-expand-section" aria-label="REX ER KHELA Starting Showcase">
         <ScrollExpand
-          src="/assets/bengal-heritage-bg.jpg"
-          alt="Bengal Heritage — REX ER KHELA"
+          src="/assets/bengal-heritage-noir.jpg"
+          alt="Dark Kolkata & Bengal Heritage — REX ER KHELA"
           scrollHint="Scroll to expand ↓"
-          startWidth={isMobile ? 84 : 48}
-          startHeight={isMobile ? 54 : 60}
+          startWidth={isMobile ? 86 : 58}
+          startHeight={isMobile ? 54 : 64}
           startRadius={24}
           endRadius={0}
-          mediaZoom={1.26}
+          mediaZoom={1.16}
           scrollDistance={1.05}
           holdDistance={0.28}
           smoothing={0.1}
@@ -140,7 +140,7 @@ export function StartPage({
                   dashGap={2}
                   specks={15}
                   intro="assemble"
-                  introDuration={1.8}
+                  introDuration={1.15}
                   clickKick
                   draggable
                   guides={false}
