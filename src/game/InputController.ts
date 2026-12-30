@@ -1,6 +1,7 @@
 import type { GameSettings } from "./settingsStore";
 
 export interface InputCallbacks {
+  onJump: () => void;
   onReload: () => void;
   onSwapSlot: () => void;
   onSelectSlot: (slot: "primary" | "secondary") => void;
@@ -113,6 +114,9 @@ export class InputController {
     if (code === kb.toggleCursor) {
       e.preventDefault();
       this.togglePointerLock();
+    } else if (code === kb.jump && !e.repeat) {
+      e.preventDefault();
+      this.callbacks.onJump();
     } else if (code === kb.crouch && !e.repeat) {
       this.callbacks.onToggleCrouch();
     } else if (code === kb.reload && !e.repeat) {
@@ -231,7 +235,8 @@ export class InputController {
   }
 
   isFiring(): boolean {
-    return this.mouseFiring || this.mobileFiring || this.keys.has("Space");
+    // Space is reserved strictly for Jump; desktop shoots with LMB, mobile shoots with FIRE!
+    return this.mouseFiring || this.mobileFiring;
   }
 
   consumeLookDelta(): { dx: number; dy: number } {

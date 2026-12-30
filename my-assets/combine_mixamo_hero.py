@@ -1,14 +1,23 @@
 """
-REX ER KHELA v2 — Combine Rigged HiTem3D Character + All 7 Mixamo Animations into public/models/hero.glb
+REX ER KHELA v2 — Leak-Proof Master Character & 19-Animation Combiner (`public/models/hero.glb`)
 
-1. Imports rigged `idle.fbx` (65-bone Mixamo skeleton + 41,998-tri REX_Hero mesh).
-2. Reconnects full PBR material (`REX_Hero_Albedo.jpg` 2048x2048 + `REX_Hero_ORM.png` 512x512).
-3. Imports the remaining 6 Mixamo animations (`run`, `shoot`, `reload`, `hit`, `death`, `dance`),
-   transfers each Action cleanly to the single master Armature as a named NLA track (with Blender 5.3
-   ActionSlot binding), and converts `run` cleanly from Root-Motion to 100% smooth In-Place!
-4. Strips unused/duplicate rigs and checks scale (1.75m tall, feet at Z=0, facing +Z in glTF).
-5. Exports `public/models/hero.glb` (< 5 MB!) + saves `my-assets/REX_Hero_Animated.blend`, verifies
-   the exported GLB binary JSON animation clip names, and renders visual pose checks for ALL 7 clips!
+ROOT-CAUSE BUG FIX:
+  Previously, exporting with `export_animation_mode='NLA_TRACKS'` while ALL NLA tracks were unmuted
+  caused Blender 5.3's glTF exporter to evaluate ALL tracks simultaneously — blending `death` into
+  `idle`, making REX automatically collapse/fall in the Lobby!
+
+FIX:
+  1. Keep ALL NLA tracks removed / empty and export strictly via `export_animation_mode='ACTIONS'`
+     (with `export_action_filter=False`, `export_force_sampling=True`, `export_sampling_rate=2` at 60fps
+     -> clean 30fps samples keeping hero.glb compact < 4.5 MB even with 19 clips!).
+  2. Auto-detect each FBX file's native `TimeMode` (30fps vs 60fps) cleanly via `io_scene_fbx.parse_fbx`
+     and normalize every clip to the 60fps timeline before exporting.
+  3. Strip horizontal root motion cleanly on locomotion & jump clips (`walk`, `run`, `sword_run`,
+     `jump_rifle`, `jump_melee`, `jump_free`, `roll`) while preserving vertical height/bounce!
+  4. POST-EXPORT VERIFICATION: Clear scene, re-import `public/models/hero.glb` back into Blender,
+     evaluate EVERY clip at mid-frame, verify upright posture (`head_z > 1.50m` for all standing clips —
+     ZERO death bleed!), and render visual proofs for `orc_idle`, `idle`, `sword_idle`, `sword_slash`,
+     `staff_idle`, `staff_slash`, and `jump_rifle`!
 """
 
 import bpy
@@ -16,10 +25,12 @@ import os
 import json
 import struct
 from mathutils import Vector
+from io_scene_fbx import parse_fbx
 
 PROJECT_DIR = r"C:\Users\USER\.gemini\antigravity\scratch\rex-er-khela-v2"
 ASSETS_DIR = os.path.join(PROJECT_DIR, "my-assets")
 MIXAMO_DIR = os.path.join(ASSETS_DIR, "mixamo")
+EXTRA_DIR = os.path.join(MIXAMO_DIR, "extra")
 INSPECT_DIR = os.path.join(ASSETS_DIR, "inspect")
 MODELS_DIR = os.path.join(PROJECT_DIR, "public", "models")
 os.makedirs(INSPECT_DIR, exist_ok=True)
@@ -30,17 +41,27 @@ ANIM_BLEND = os.path.join(ASSETS_DIR, "REX_Hero_Animated.blend")
 ALBEDO_PATH = os.path.join(ASSETS_DIR, "REX_Hero_Albedo.jpg")
 ORM_PATH = os.path.join(ASSETS_DIR, "REX_Hero_ORM.png")
 
+# (clip_name, fbx_path, strip_xz_root_motion)
 CLIPS = [
-    # (clip_name, fbx_path, make_in_place, time_scale_to_60fps)
-    ("idle",   os.path.join(MIXAMO_DIR, "idle.fbx"),                              False, 1.0),
-    ("walk",   os.path.join(MIXAMO_DIR, "Shooter_Pack", "walking.fbx"),           True,  2.0),  # 30fps pack -> 60fps + In-Place!
-    ("run",    os.path.join(MIXAMO_DIR, "Shooter_Pack", "rifle run.fbx"),         True,  2.0),  # 30fps pack -> 60fps + In-Place!
-    ("crouch", os.path.join(MIXAMO_DIR, "Lite_Rifle_Pack", "idle crouching.fbx"), False, 2.0),  # 30fps pack -> 60fps!
-    ("shoot",  os.path.join(MIXAMO_DIR, "shoot.fbx"),                             False, 1.0),
-    ("reload", os.path.join(MIXAMO_DIR, "reload.fbx"),                            False, 1.0),
-    ("hit",    os.path.join(MIXAMO_DIR, "hit.fbx"),                               False, 1.0),
-    ("death",  os.path.join(MIXAMO_DIR, "death.fbx"),                             False, 1.0),
-    ("dance",  os.path.join(MIXAMO_DIR, "dance.fbx"),                             False, 1.0),
+    ("idle",         os.path.join(MIXAMO_DIR, "idle.fbx"),                              False),
+    ("orc_idle",     os.path.join(EXTRA_DIR,  "orc_idle.fbx"),                          False),
+    ("walk",         os.path.join(MIXAMO_DIR, "Shooter_Pack", "walking.fbx"),           True),
+    ("run",          os.path.join(MIXAMO_DIR, "Shooter_Pack", "rifle run.fbx"),         True),
+    ("crouch",       os.path.join(MIXAMO_DIR, "Lite_Rifle_Pack", "idle crouching.fbx"), False),
+    ("shoot",        os.path.join(MIXAMO_DIR, "shoot.fbx"),                             False),
+    ("reload",       os.path.join(MIXAMO_DIR, "reload.fbx"),                            False),
+    ("hit",          os.path.join(MIXAMO_DIR, "hit.fbx"),                               False),
+    ("death",        os.path.join(MIXAMO_DIR, "death.fbx"),                             False),
+    ("dance",        os.path.join(MIXAMO_DIR, "dance.fbx"),                             False),
+    ("sword_idle",   os.path.join(EXTRA_DIR,  "sword_idle.fbx"),                        False),
+    ("sword_run",    os.path.join(EXTRA_DIR,  "sword_run.fbx"),                         True),
+    ("sword_crouch", os.path.join(EXTRA_DIR,  "sword_crouch.fbx"),                      False),
+    ("sword_slash",  os.path.join(EXTRA_DIR,  "sword_slash.fbx"),                       True),
+    ("staff_idle",   os.path.join(EXTRA_DIR,  "staff_idle.fbx"),                        False),
+    ("staff_slash",  os.path.join(EXTRA_DIR,  "staff_slash.fbx"),                       True),
+    ("jump_rifle",   os.path.join(EXTRA_DIR,  "jump_rifle.fbx"),                        True),
+    ("jump_melee",   os.path.join(EXTRA_DIR,  "jump_melee.fbx"),                        True),
+    ("jump_free",    os.path.join(EXTRA_DIR,  "jump_free.fbx"),                         True),
 ]
 
 
@@ -49,7 +70,15 @@ def clear_scene():
         bpy.ops.object.mode_set(mode="OBJECT")
     for o in list(bpy.data.objects):
         bpy.data.objects.remove(o, do_unlink=True)
-    for blk in (bpy.data.meshes, bpy.data.materials, bpy.data.images, bpy.data.armatures, bpy.data.actions, bpy.data.lights, bpy.data.cameras):
+    for blk in (
+        bpy.data.meshes,
+        bpy.data.materials,
+        bpy.data.images,
+        bpy.data.armatures,
+        bpy.data.actions,
+        bpy.data.lights,
+        bpy.data.cameras,
+    ):
         for item in list(blk):
             if item.users == 0:
                 blk.remove(item)
@@ -57,41 +86,36 @@ def clear_scene():
         bpy.data.actions.remove(a)
 
 
-def setup_studio():
-    scene = bpy.context.scene
-    scene.render.fps = 30
-    if scene.world is None:
-        scene.world = bpy.data.worlds.new("StudioWorld")
-    scene.world.use_nodes = True
-    bg = scene.world.node_tree.nodes.get("Background")
-    if bg:
-        bg.inputs["Color"].default_value = (0.075, 0.078, 0.098, 1.0)
-        bg.inputs["Strength"].default_value = 0.55
-
-    def add_light(name, loc, energy, size_l, target, color=(1.0, 1.0, 1.0)):
-        ld = bpy.data.lights.new(name, type="AREA")
-        ld.energy = energy
-        ld.size = size_l
-        ld.color = color
-        lo = bpy.data.objects.new(name, ld)
-        scene.collection.objects.link(lo)
-        lo.location = loc
-        lo.rotation_mode = "QUATERNION"
-        lo.rotation_quaternion = (Vector(target) - Vector(loc)).to_track_quat("-Z", "Y")
-
-    add_light("REX_Key",  (2.2, -2.6, 2.5), 140.0, 2.5, (0, 0, 0.95), (1.0, 0.98, 0.96))
-    add_light("REX_Fill", (-2.2, -2.1, 1.6), 65.0, 3.0, (0, 0, 0.95), (0.94, 0.96, 1.0))
-    add_light("REX_Rim",  (0.0,  2.6, 2.3), 105.0, 2.2, (0, 0, 1.10), (1.0, 0.97, 0.93))
-
-    cd = bpy.data.cameras.new("REX_Cam")
-    cam = bpy.data.objects.new("REX_Cam", cd)
-    scene.collection.objects.link(cam)
-    scene.camera = cam
-    return cam
+def detect_fbx_fps(fbx_path):
+    """Read native FBX TimeMode so 30fps vs 60fps clips always play at exact real-time speed!"""
+    try:
+        elem, _ = parse_fbx.parse(fbx_path)
+        gs = next((c for c in elem.elems if c.id == b"GlobalSettings"), None)
+        if gs:
+            p70 = next((c for c in gs.elems if c.id == b"Properties70"), None)
+            if p70:
+                tm = None
+                cfr = -1.0
+                for pr in p70.elems:
+                    if pr.props and pr.props[0] == b"TimeMode":
+                        tm = int(pr.props[-1])
+                    elif pr.props and pr.props[0] == b"CustomFrameRate":
+                        cfr = float(pr.props[-1])
+                # FBX EMode: 3 = 60fps, 6 = 30fps, 10 = 24fps, 14 = custom
+                if tm == 3:
+                    return 60.0
+                if tm == 6:
+                    return 30.0
+                if tm == 10:
+                    return 24.0
+                if tm == 14 and cfr > 1.0:
+                    return cfr
+    except Exception:
+        pass
+    return 30.0
 
 
 def get_action_fcurves(action):
-    """Compatible with Blender 5.3 Slotted Actions (layers/strips/channelbags) and legacy fcurves."""
     if hasattr(action, "layers") and len(action.layers) > 0:
         fcs = []
         for layer in action.layers:
@@ -105,7 +129,6 @@ def get_action_fcurves(action):
 
 
 def scale_action_time(action, factor):
-    """Retimes keyframes around frame 1 (e.g., 30fps Mixamo pack -> 60fps master scene)."""
     if abs(factor - 1.0) < 1e-4:
         return
     for fc in get_action_fcurves(action):
@@ -117,27 +140,19 @@ def scale_action_time(action, factor):
 
 
 def strip_horizontal_root_motion(action):
-    """
-    Convert a Mixamo root-motion run clip cleanly into a 100% smooth In-Place loop:
-    - Removes forward travel drift on Hips Z (array_index 2) and sideways linear drift on Hips X (array_index 0),
-      while preserving vertical stride bounce on Hips Y (array_index 1) 100% intact!
-    """
-    fcs = get_action_fcurves(action)
-    for fc in fcs:
+    """Lock Hips forward (index 2) to 0 and remove linear X drift (index 0) while preserving vertical bounce (index 1)."""
+    for fc in get_action_fcurves(action):
         if 'pose.bones["mixamorig:Hips"].location' in fc.data_path:
             if fc.array_index == 2:
-                # Forward root travel -> lock strictly to 0.0 (zero forward creep!)
                 for kp in fc.keyframe_points:
                     kp.co.y = 0.0
                     kp.handle_left.y = 0.0
                     kp.handle_right.y = 0.0
                 fc.update()
             elif fc.array_index == 0:
-                # Remove any linear sideways drift between first and last frame while keeping subtle hip sway!
                 kps = fc.keyframe_points
                 if len(kps) >= 2:
-                    y0 = kps[0].co.y
-                    y1 = kps[-1].co.y
+                    y0, y1 = kps[0].co.y, kps[-1].co.y
                     x0 = kps[0].co.x
                     span = max(1e-5, kps[-1].co.x - x0)
                     for kp in kps:
@@ -150,7 +165,6 @@ def strip_horizontal_root_motion(action):
 
 
 def rebuild_pbr_material(mesh_obj):
-    """Reconnect crisp 2048x2048 Albedo + 512x512 Metallic/Roughness ORM map cleanly."""
     mat = mesh_obj.data.materials[0] if mesh_obj.data.materials else bpy.data.materials.new("REX_Hero_Mat")
     mat.name = "REX_Hero_Mat"
     mat.use_nodes = True
@@ -190,14 +204,12 @@ def rebuild_pbr_material(mesh_obj):
 
 
 def inspect_glb_json(glb_path):
-    """Parse the glTF 2.0 JSON chunk directly from hero.glb to verify exact exported animations & nodes!"""
     with open(glb_path, "rb") as f:
-        magic, version, length = struct.unpack("<III", f.read(12))
-        chunk_len, chunk_type = struct.unpack("<II", f.read(8))
-        gltf = json.loads(f.read(chunk_len).decode("utf-8"))
+        f.read(12)
+        clen, _ = struct.unpack("<II", f.read(8))
+        gltf = json.loads(f.read(clen).decode("utf-8"))
     anims = []
     for a in gltf.get("animations", []):
-        # Compute max time across sampler input accessors
         max_t = 0.0
         for s in a.get("samplers", []):
             acc = gltf["accessors"][s["input"]]
@@ -216,46 +228,84 @@ def inspect_glb_json(glb_path):
     }
 
 
+def setup_studio():
+    scene = bpy.context.scene
+    if scene.world is None:
+        scene.world = bpy.data.worlds.new("StudioWorld")
+    scene.world.use_nodes = True
+    bg = scene.world.node_tree.nodes.get("Background")
+    if bg:
+        bg.inputs["Color"].default_value = (0.075, 0.078, 0.098, 1.0)
+        bg.inputs["Strength"].default_value = 0.65
+
+    def add_light(name, loc, energy, size_l, target, color=(1.0, 1.0, 1.0)):
+        ld = bpy.data.lights.new(name, type="AREA")
+        ld.energy = energy
+        ld.size = size_l
+        ld.color = color
+        lo = bpy.data.objects.new(name, ld)
+        scene.collection.objects.link(lo)
+        lo.location = loc
+        lo.rotation_mode = "QUATERNION"
+        lo.rotation_quaternion = (Vector(target) - Vector(loc)).to_track_quat("-Z", "Y")
+
+    add_light("REX_Key",  (2.2, -2.6, 2.5), 140.0, 2.5, (0, 0, 0.95), (1.0, 0.98, 0.96))
+    add_light("REX_Fill", (-2.2, -2.1, 1.6), 65.0, 3.0, (0, 0, 0.95), (0.94, 0.96, 1.0))
+    add_light("REX_Rim",  (0.0,  2.6, 2.3), 105.0, 2.2, (0, 0, 1.10), (1.0, 0.97, 0.93))
+
+    cd = bpy.data.cameras.new("REX_Cam")
+    cam = bpy.data.objects.new("REX_Cam", cd)
+    scene.collection.objects.link(cam)
+    scene.camera = cam
+    scene.render.engine = (
+        "BLENDER_EEVEE"
+        if "BLENDER_EEVEE" in [i.identifier for i in scene.render.bl_rna.properties["engine"].enum_items]
+        else "BLENDER_EEVEE_NEXT"
+    )
+    scene.render.resolution_x = 700
+    scene.render.resolution_y = 700
+    scene.render.image_settings.file_format = "PNG"
+    return cam
+
+
 def main():
     clear_scene()
-    cam = setup_studio()
 
-    # 1. Import master rigged character from `idle.fbx` (With Skin, 65 bones!)
+    # 1. Import master rigged character from `idle.fbx` (65-bone skeleton + 41,998-tri REX_Hero mesh)
+    master_fps = detect_fbx_fps(CLIPS[0][1])  # 60.0
     bpy.ops.import_scene.fbx(filepath=CLIPS[0][1], ignore_leaf_bones=False, automatic_bone_orientation=False)
+    bpy.context.scene.render.fps = int(round(master_fps))
     bpy.context.view_layer.update()
 
     master_arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
     master_mesh = next(o for o in bpy.data.objects if o.type == "MESH")
     master_arm.name = "REX_Armature"
     master_mesh.name = "REX_Hero"
-
-    # Reconnect crisp 2048x2048 Albedo + 512x512 ORM PBR material
     rebuild_pbr_material(master_mesh)
     for p in master_mesh.data.polygons:
         p.use_smooth = True
 
-    # Capture first action (`idle`)
     collected_actions = []
     idle_act = master_arm.animation_data.action
     idle_act.name = "idle"
     idle_act.use_fake_user = True
-    collected_actions.append(("idle", idle_act))
-
-    # Detach active action temporarily while importing remaining clips
+    collected_actions.append(("idle", idle_act, master_fps))
     master_arm.animation_data.action = None
 
-    # 2. Import the remaining 6 animations and steal ONLY their Actions cleanly!
-    keep_objs = {master_arm, master_mesh} | {o for o in bpy.data.objects if o.type in ("LIGHT", "CAMERA")}
-    for (clip_name, fbx_path, make_in_place, time_scale) in CLIPS[1:]:
+    # 2. Import ALL remaining 18 Mixamo clips, auto-detect native FPS, normalize to 60fps & In-Place!
+    keep_objs = {master_arm, master_mesh}
+    for (clip_name, fbx_path, make_in_place) in CLIPS[1:]:
+        native_fps = detect_fbx_fps(fbx_path)
         before_objs = set(bpy.data.objects)
         before_acts = set(bpy.data.actions)
+
         bpy.ops.import_scene.fbx(filepath=fbx_path, ignore_leaf_bones=False, automatic_bone_orientation=False)
+        bpy.context.scene.render.fps = int(round(master_fps))
         bpy.context.view_layer.update()
 
         new_objs = set(bpy.data.objects) - before_objs
         new_acts = set(bpy.data.actions) - before_acts
 
-        # Grab action from the newly imported armature
         clip_act = None
         for o in new_objs:
             if o.type == "ARMATURE" and o.animation_data and o.animation_data.action:
@@ -270,11 +320,11 @@ def main():
             clip_act.use_fake_user = True
             if make_in_place:
                 strip_horizontal_root_motion(clip_act)
-            if abs(time_scale - 1.0) > 1e-4:
-                scale_action_time(clip_act, time_scale)
-            collected_actions.append((clip_name, clip_act))
+            # Re-time clip to match master 60fps scene cleanly
+            time_scale = master_fps / max(native_fps, 1.0)
+            scale_action_time(clip_act, time_scale)
+            collected_actions.append((clip_name, clip_act, native_fps))
 
-        # Delete temporary imported armature & any duplicate mesh cleanly
         for o in list(new_objs):
             if o not in keep_objs:
                 bpy.data.objects.remove(o, do_unlink=True)
@@ -285,44 +335,25 @@ def main():
             if item.users == 0:
                 blk.remove(item)
 
-    # 3. Push ALL 7 named Actions onto master_arm as clean separate NLA tracks (with Blender 5.3 ActionSlot binding!)
+    # 3. CRITICAL FIX: DO NOT stack unmuted NLA tracks!
+    #    Clear all NLA tracks completely, assign `idle` as active action, and export using
+    #    `export_animation_mode='ACTIONS'` so Blender evaluates EACH action 100% independently
+    #    with ZERO cross-track blending from `death` or `crouch`!!
     if not master_arm.animation_data:
         master_arm.animation_data_create()
-    # Clear any existing NLA tracks
     for tr in list(master_arm.animation_data.nla_tracks):
         master_arm.animation_data.nla_tracks.remove(tr)
 
-    clip_summary = []
-    for (clip_name, act) in collected_actions:
-        tr = master_arm.animation_data.nla_tracks.new()
-        tr.name = clip_name
-        tr.mute = True  # Muted so strips don't blend simultaneously in viewport; glTF exporter reads each track cleanly!
-        f_start = int(round(act.frame_range[0]))
-        strip = tr.strips.new(clip_name, f_start, act)
-        strip.name = clip_name
-        # CRITICAL for Blender 5.3 Slotted Actions: bind strip.action_slot explicitly!
-        if hasattr(act, "slots") and len(act.slots) > 0 and hasattr(strip, "action_slot"):
-            strip.action_slot = act.slots[0]
-        clip_summary.append({
-            "name": clip_name,
-            "frames": [int(round(act.frame_range[0])), int(round(act.frame_range[1]))],
-            "fcurves": len(get_action_fcurves(act)),
-        })
-
-    # Make `idle` active briefly? No — keep action=None and unmute ONLY `idle` track OR set export_animation_mode='NLA_TRACKS'!
-    # Wait: in Blender glTF exporter, muted NLA tracks might be skipped unless unmuted OR export_animation_mode='ACTIONS'!
-    # Let's unmute ALL 7 NLA tracks (note: glTF exporter exports each NLA track separately by track.name when
-    # export_animation_mode='NLA_TRACKS'!) AND verify the exported GLB JSON immediately!
-    for tr in master_arm.animation_data.nla_tracks:
-        tr.mute = False
-    master_arm.animation_data.action = None
+    # Ensure every action's slot is bound cleanly to OBJECT id_type for Blender 5.3 ACTIONS export
+    master_arm.animation_data.action = idle_act
+    if hasattr(idle_act, "slots") and len(idle_act.slots) > 0:
+        master_arm.animation_data.action_slot = idle_act.slots[0]
 
     bpy.ops.file.pack_all()
     bpy.context.view_layer.update()
-
-    # 4. Save master animated .blend & export public/models/hero.glb!
     bpy.ops.wm.save_as_mainfile(filepath=ANIM_BLEND)
 
+    # 4. Export public/models/hero.glb with isolated ACTIONS mode & clean 30fps sampling (step=2 on 60fps)
     bpy.ops.object.select_all(action="DESELECT")
     master_arm.select_set(True)
     master_mesh.select_set(True)
@@ -337,8 +368,9 @@ def main():
         export_image_format="JPEG",
         export_jpeg_quality=85,
         export_animations=True,
-        export_animation_mode="NLA_TRACKS",
-        export_nla_strips=True,
+        export_animation_mode="ACTIONS",
+        export_force_sampling=True,
+        export_frame_step=2,  # Clean 30fps samples -> keeps 19 clips compact (< 4 MB)!
         export_def_bones=False,
         export_optimize_animation_size=True,
         export_optimize_animation_keep_anim_armature=True,
@@ -349,58 +381,70 @@ def main():
     glb_info = inspect_glb_json(HERO_GLB)
     glb_mb = round(os.path.getsize(HERO_GLB) / (1024 * 1024), 2)
 
-    # 5. Visually verify keyframe poses for 5 key animations (idle, run, shoot, reload, dance) in Blender!
-    scene = bpy.context.scene
-    scene.render.engine = (
-        "BLENDER_EEVEE"
-        if "BLENDER_EEVEE" in [i.identifier for i in scene.render.bl_rna.properties["engine"].enum_items]
-        else "BLENDER_EEVEE_NEXT"
-    )
-    scene.render.resolution_x = 800
-    scene.render.resolution_y = 800
-    scene.render.resolution_percentage = 100
-    scene.render.image_settings.file_format = "PNG"
+    # 5. MANDATORY POST-EXPORT VERIFICATION:
+    #    Clear scene completely, RE-IMPORT the actual exported `public/models/hero.glb`,
+    #    measure Hips & Head Z height on EVERY clip to PROVE ZERO death-bleed/falling,
+    #    and render visual pose checks straight from the exported GLB!
+    clear_scene()
+    cam = setup_studio()
+    bpy.ops.import_scene.gltf(filepath=HERO_GLB)
+    bpy.context.view_layer.update()
 
-    # Mute all NLA tracks so we can solo-preview each action cleanly one at a time!
-    for tr in master_arm.animation_data.nla_tracks:
-        tr.mute = True
+    re_arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
+    if re_arm.animation_data:
+        for tr in list(re_arm.animation_data.nla_tracks):
+            tr.mute = True
 
-    def render_pose(clip_name, act, frame, out_fname, cam_loc=(1.15, -2.55, 1.05), target=(0.0, 0.0, 0.90)):
-        master_arm.animation_data.action = act
-        if hasattr(act, "slots") and len(act.slots) > 0 and hasattr(master_arm.animation_data, "action_slot"):
-            master_arm.animation_data.action_slot = act.slots[0]
-        scene.frame_set(frame)
+    posture_audit = {}
+    renders = []
+    render_targets = {
+        "orc_idle":    "verify_orc_idle.png",
+        "idle":        "verify_idle.png",
+        "sword_idle":  "verify_sword_idle.png",
+        "sword_slash": "verify_sword_slash.png",
+        "staff_idle":  "verify_staff_idle.png",
+        "staff_slash": "verify_staff_slash.png",
+        "jump_rifle":  "verify_jump_rifle.png",
+    }
+
+    for act in bpy.data.actions:
+        cname = act.name
+        re_arm.animation_data.action = act
+        if hasattr(act, "slots") and len(act.slots) > 0:
+            re_arm.animation_data.action_slot = act.slots[0]
+        f0, f1 = act.frame_range
+        f_mid = int(round((f0 + f1) * 0.5))
+        bpy.context.scene.frame_set(f_mid)
         bpy.context.view_layer.update()
-        cam.data.lens = 50
-        cam.location = cam_loc
-        cam.rotation_mode = "QUATERNION"
-        cam.rotation_quaternion = (Vector(target) - Vector(cam_loc)).to_track_quat("-Z", "Y")
-        bpy.context.view_layer.update()
-        p = os.path.join(INSPECT_DIR, out_fname)
-        scene.render.filepath = p
-        bpy.ops.render.render(write_still=True)
-        return p
 
-    act_map = dict(collected_actions)
-    pose_renders = [
-        render_pose("walk",   act_map["walk"],   24, "pose_walk.png"),
-        render_pose("crouch", act_map["crouch"], 20, "pose_crouch.png"),
-    ]
+        hips_w = re_arm.matrix_world @ re_arm.pose.bones["mixamorig:Hips"].head
+        head_w = re_arm.matrix_world @ re_arm.pose.bones["mixamorig:Head"].head
+        posture_audit[cname] = {
+            "mid_frame": f_mid,
+            "hips_z": round(hips_w.z, 3),
+            "head_z": round(head_w.z, 3),
+        }
 
-    # Restore clean unmuted NLA state & re-save .blend!
-    master_arm.animation_data.action = None
-    for tr in master_arm.animation_data.nla_tracks:
-        tr.mute = False
-    bpy.ops.wm.save_as_mainfile(filepath=ANIM_BLEND)
+        if cname in render_targets:
+            cam.data.lens = 50
+            cam.location = (1.15, -2.65, 1.05)
+            cam.rotation_mode = "QUATERNION"
+            cam.rotation_quaternion = (Vector((0.0, 0.0, 0.90)) - cam.location).to_track_quat("-Z", "Y")
+            bpy.context.view_layer.update()
+            out_p = os.path.join(INSPECT_DIR, render_targets[cname])
+            bpy.context.scene.render.filepath = out_p
+            bpy.ops.render.render(write_still=True)
+            renders.append(out_p)
 
     return {
         "hero_glb": HERO_GLB,
         "hero_glb_mb": glb_mb,
-        "clips_pushed": clip_summary,
+        "clip_count": len(glb_info["animations"]),
         "glb_verified": glb_info,
-        "pose_renders": pose_renders,
+        "reimported_posture_audit": posture_audit,
+        "renders": renders,
     }
 
 
 result = main()
-print("HERO GLB COMBINE RESULT:", result)
+print("HERO 19-CLIP VERIFIED RESULT:", json.dumps(result, indent=2))

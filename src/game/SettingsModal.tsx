@@ -25,6 +25,7 @@ const KEY_ORDER: KeyAction[] = [
   "backward",
   "left",
   "right",
+  "jump",
   "sprint",
   "crouch",
   "reload",

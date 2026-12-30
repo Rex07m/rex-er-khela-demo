@@ -294,7 +294,8 @@ export class AudioManager {
         this.playBuffer("sword_slash", { volume: 0.82, rate: 0.96, jitter: 0.05 });
         break;
       case "ranger_bow":
-        this.playBuffer("bow_shoot", { volume: 0.82, rate: 1.0, jitter: 0.05 });
+        // User spec: use the previous reload sound (rifle_reload.mp3) exclusively for Bow firing!
+        this.playBuffer("rifle_reload", { offset: 0.14, duration: 0.72, volume: 0.88, rate: 1.45, jitter: 0.04 });
         break;
       case "cleric_staff":
         this.playBuffer("staff_cast", { volume: 0.82, rate: 1.02, jitter: 0.06 });
@@ -304,25 +305,37 @@ export class AudioManager {
 
   playWeaponEquip(id: WeaponId): void {
     if (id === "claymore") {
-      this.playBuffer("claymore_equip", { offset: 0, duration: 1.25, volume: 0.55, rate: 1.05, jitter: 0.03 });
+      this.playBuffer("claymore_equip", { offset: 0, duration: 1.15, volume: 0.55, rate: 1.05, jitter: 0.03 });
     } else if (id === "cleric_staff") {
       this.playBuffer("staff_cast", { volume: 0.45, rate: 1.25, jitter: 0.04 });
     } else if (id === "ranger_bow") {
-      this.playBuffer("bow_shoot", { volume: 0.42, rate: 1.18, jitter: 0.04 });
+      this.playBuffer("bow_shoot", { volume: 0.45, rate: 1.1, jitter: 0.04 });
     } else {
-      this.playBuffer("weapon_equip", { volume: 0.55, rate: 1.02, jitter: 0.04 });
+      this.playBuffer("weapon_equip", { volume: 0.48, rate: 1.14, jitter: 0.04 });
     }
   }
 
   playReload(reloadDurationSec: number, weaponId: WeaponId): void {
-    if (weaponId === "shotgun") {
-      this.playBuffer("weapon_equip", { volume: 0.65, rate: 0.92, jitter: 0.03 });
-      this.playBuffer("weapon_equip", { volume: 0.68, rate: 1.06, jitter: 0.03, delay: 0.55 });
+    // User spec: use the gun choose/cock sound (weapon_equip.mp3) for ALL gun reloads!
+    if (weaponId === "pistol" || weaponId === "smg") {
+      this.playBuffer("weapon_equip", { volume: 0.74, rate: 1.06, jitter: 0.03 });
       return;
     }
-    const buf = this.buffers.get("rifle_reload");
-    const rate = buf ? Math.max(0.8, Math.min(2.1, buf.duration / Math.max(0.7, reloadDurationSec))) : 1.1;
-    this.playBuffer("rifle_reload", { volume: 0.72, rate, jitter: 0.02 });
+    this.playBuffer("weapon_equip", { volume: 0.72, rate: 0.92, jitter: 0.03 });
+    this.playBuffer("weapon_equip", {
+      volume: 0.78,
+      rate: 1.08,
+      jitter: 0.03,
+      delay: Math.max(0.32, reloadDurationSec * 0.46),
+    });
+  }
+
+  playJump(): void {
+    this.playBuffer("footsteps", { offset: 0.12, duration: 0.22, volume: 0.45, rate: 1.35, jitter: 0.05 });
+  }
+
+  playLand(): void {
+    this.playBuffer("footsteps", { offset: 0.42, duration: 0.28, volume: 0.62, rate: 0.78, jitter: 0.04 });
   }
 
   playEnemyShot(isBoss: boolean): void {

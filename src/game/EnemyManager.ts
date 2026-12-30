@@ -98,6 +98,7 @@ export class EnemyManager {
   private readonly hpBarFillGeo = new THREE.PlaneGeometry(1.06, 0.08);
   private readonly bossAuraGeo = new THREE.RingGeometry(1.15, 1.48, 32);
   private readonly tmpVec = new THREE.Vector3();
+  private readonly tmpAimVec = new THREE.Vector3();
 
   constructor(scene: THREE.Scene) {
     this.group.name = "ArenaEnemies";
@@ -447,16 +448,14 @@ export class EnemyManager {
           this.playEnemyAnim(e, "attack", true);
           onEnemyShoot?.(false);
           this.tmpVec.set(e.pos.x + nx * 0.7, e.pos.y + 1.32, e.pos.z + nz * 0.7);
-          const aimVec = new THREE.Vector3(
-            playerPos.x - this.tmpVec.x,
-            playerPos.y + 1.12 - this.tmpVec.y,
-            playerPos.z - this.tmpVec.z,
-          ).normalize();
+          this.tmpAimVec
+            .set(playerPos.x - this.tmpVec.x, playerPos.y + 1.12 - this.tmpVec.y, playerPos.z - this.tmpVec.z)
+            .normalize();
           combatPool.spawnProjectile({
             fromPlayer: false,
             style: "enemy_bolt",
             origin: this.tmpVec,
-            direction: aimVec,
+            direction: this.tmpAimVec,
             speed: 17.5,
             damage: 9,
             range: 28,
@@ -509,11 +508,12 @@ export class EnemyManager {
             for (const offset of spreadAngles) {
               const a = baseYaw + offset;
               this.tmpVec.set(e.pos.x + Math.sin(a) * 1.1, e.pos.y + 1.75, e.pos.z + Math.cos(a) * 1.1);
+              this.tmpAimVec.set(Math.sin(a), dyAim, Math.cos(a)).normalize();
               combatPool.spawnProjectile({
                 fromPlayer: false,
                 style: "boss_orb",
                 origin: this.tmpVec,
-                direction: new THREE.Vector3(Math.sin(a), dyAim, Math.cos(a)).normalize(),
+                direction: this.tmpAimVec,
                 speed: 15,
                 damage: 12,
                 range: 34,

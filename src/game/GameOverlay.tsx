@@ -198,71 +198,97 @@ export default function GameOverlay({
               </div>
             </header>
 
-            <aside className="arena-lobby-panel">
-              <div className="arena-loadout-summary">
-                <span>CHOOSE YOUR LOADOUT (1 PRIMARY + 1 SECONDARY)</span>
-                <p>
-                  Equipped: <strong>{primaryDef.name}</strong> + <strong>{secondaryDef.name}</strong>
-                </p>
-              </div>
+            <div className="arena-lobby-body">
+              <aside className="arena-lobby-panel">
+                <div className="arena-loadout-summary">
+                  <span>PRE-MATCH LOADOUT · CHOOSE 1 PRIMARY + 1 SECONDARY</span>
+                  <p>
+                    Equipped: <strong>{primaryDef.name}</strong> + <strong>{secondaryDef.name}</strong>
+                  </p>
+                </div>
 
-              <div className="arena-loadout-section">
-                <h3>Primary Weapon (Slot {formatKeyCode(kb.primarySlot)})</h3>
-                <div className="arena-loadout-grid" role="radiogroup" aria-label="Choose Primary Weapon">
-                  {PRIMARY_WEAPONS.map((w) => {
-                    const selected = hud.primaryWeaponId === w.id;
-                    return (
-                      <button
-                        key={w.id}
-                        type="button"
-                        className={`arena-loadout-card${selected ? " is-selected" : ""}`}
-                        aria-pressed={selected}
-                        onClick={() => handleLobbyWeaponPick(w.id)}
-                      >
-                        <strong>{w.name}</strong>
-                        <span>
-                          DMG {w.damage}{w.pellets > 1 ? `×${w.pellets}` : ""} · MAG {w.magSize}
-                        </span>
-                      </button>
-                    );
-                  })}
+                <div className="arena-loadout-section">
+                  <h3>Primary Weapon (Slot {formatKeyCode(kb.primarySlot)})</h3>
+                  <div className="arena-loadout-grid" role="radiogroup" aria-label="Choose Primary Weapon">
+                    {PRIMARY_WEAPONS.map((w) => {
+                      const selected = hud.primaryWeaponId === w.id;
+                      const dmgPct = Math.min(100, Math.round((w.damage * w.pellets) / 1.05));
+                      return (
+                        <button
+                          key={w.id}
+                          type="button"
+                          className={`arena-loadout-card${selected ? " is-selected" : ""}`}
+                          aria-pressed={selected}
+                          onClick={() => handleLobbyWeaponPick(w.id)}
+                        >
+                          <div className="arena-card-title-row">
+                            <strong>{w.name}</strong>
+                            {selected ? <span className="arena-equipped-dot">READY</span> : null}
+                          </div>
+                          <span>
+                            DMG {w.damage}{w.pellets > 1 ? `×${w.pellets}` : ""} · MAG {w.magSize}
+                          </span>
+                          <div className="arena-stat-mini-bar" aria-hidden="true">
+                            <div style={{ width: `${dmgPct}%` }} />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="arena-loadout-section">
+                  <h3>Secondary Weapon (Slot {formatKeyCode(kb.secondarySlot)})</h3>
+                  <div className="arena-loadout-grid" role="radiogroup" aria-label="Choose Secondary Weapon">
+                    {SECONDARY_WEAPONS.map((w) => {
+                      const selected = hud.secondaryWeaponId === w.id;
+                      const dmgPct = Math.min(100, Math.round(w.damage * 1.15));
+                      return (
+                        <button
+                          key={w.id}
+                          type="button"
+                          className={`arena-loadout-card is-secondary${selected ? " is-selected" : ""}`}
+                          aria-pressed={selected}
+                          onClick={() => handleLobbyWeaponPick(w.id)}
+                        >
+                          <div className="arena-card-title-row">
+                            <strong>{w.name}</strong>
+                            {selected ? <span className="arena-equipped-dot is-cyan">READY</span> : null}
+                          </div>
+                          <span>
+                            DMG {w.damage} · {w.magSize > 0 ? `MAG ${w.magSize}` : "∞ AMMO"}
+                          </span>
+                          <div className="arena-stat-mini-bar is-cyan" aria-hidden="true">
+                            <div style={{ width: `${dmgPct}%` }} />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="arena-lobby-deploy-row">
+                  <button
+                    type="button"
+                    className="btn btn-play arena-deploy-btn"
+                    onClick={() => engineRef.current?.startMatch()}
+                  >
+                    <Play size={18} />
+                    DEPLOY TO MOON ARENA
+                  </button>
+                </div>
+              </aside>
+
+              {/* Floating Hero Operator Plate on right side of Lunar Landing Pad */}
+              <div className="arena-operator-plate" aria-hidden="true">
+                <span className="arena-operator-tag">OPERATOR · @REXERKHELA</span>
+                <strong>REX · MOON COMMANDER</strong>
+                <div className="arena-operator-loadout-pills">
+                  <span>1 {primaryDef.shortName}</span>
+                  <span>2 {secondaryDef.shortName}</span>
                 </div>
               </div>
-
-              <div className="arena-loadout-section">
-                <h3>Secondary Weapon (Slot {formatKeyCode(kb.secondarySlot)})</h3>
-                <div className="arena-loadout-grid" role="radiogroup" aria-label="Choose Secondary Weapon">
-                  {SECONDARY_WEAPONS.map((w) => {
-                    const selected = hud.secondaryWeaponId === w.id;
-                    return (
-                      <button
-                        key={w.id}
-                        type="button"
-                        className={`arena-loadout-card is-secondary${selected ? " is-selected" : ""}`}
-                        aria-pressed={selected}
-                        onClick={() => handleLobbyWeaponPick(w.id)}
-                      >
-                        <strong>{w.name}</strong>
-                        <span>
-                          DMG {w.damage} · {w.magSize > 0 ? `MAG ${w.magSize}` : "∞ AMMO"}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="arena-lobby-deploy-row">
-                <button
-                  type="button"
-                  className="btn btn-play arena-deploy-btn"
-                  onClick={() => engineRef.current?.startMatch()}
-                >
-                  <Play size={18} />
-                  DEPLOY TO MOON ARENA
-                </button>
-              </div>
-            </aside>
+            </div>
           </div>
         ) : null}
 
@@ -423,8 +449,8 @@ export default function GameOverlay({
 
               <div className="arena-controls-hint">
                 {formatKeyCode(kb.forward)}/{formatKeyCode(kb.left)}/{formatKeyCode(kb.backward)}/{formatKeyCode(kb.right)} Walk ·{" "}
-                {formatKeyCode(kb.sprint)} Run · {formatKeyCode(kb.crouch)} Crouch · Mouse Look + LMB Shoot + RMB Aim ·{" "}
-                {formatKeyCode(kb.toggleCursor)} Hide Cursor · {formatKeyCode(kb.swapWeapon)} Swap · {formatKeyCode(kb.reload)} Reload ·{" "}
+                {formatKeyCode(kb.sprint)} Run · {formatKeyCode(kb.crouch)} Crouch · {formatKeyCode(kb.jump)} Jump · Mouse + LMB Shoot + RMB Aim ·{" "}
+                {formatKeyCode(kb.toggleCursor)} Cursor · {formatKeyCode(kb.swapWeapon)} Swap · {formatKeyCode(kb.reload)} Reload ·{" "}
                 {formatKeyCode(kb.pause)} Settings
               </div>
             </div>
@@ -458,6 +484,13 @@ export default function GameOverlay({
               </div>
 
               <div className="arena-touch-actions">
+                <button
+                  type="button"
+                  className="arena-mini-touch-btn"
+                  onClick={() => engineRef.current?.triggerJump()}
+                >
+                  Jump
+                </button>
                 <button
                   type="button"
                   className={`arena-mini-touch-btn${mobileSprintOn ? " is-toggled" : ""}`}

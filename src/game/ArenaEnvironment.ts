@@ -27,6 +27,8 @@ export class ArenaEnvironment {
   private readonly earthMesh: THREE.Mesh;
   private readonly starField: THREE.Points;
   private readonly beaconRings: THREE.Mesh[] = [];
+  private lobbyPadRing: THREE.Mesh | null = null;
+  private lobbySpotLight: THREE.SpotLight | null = null;
   private readonly isLowQuality: boolean;
   private readonly loader = new GLTFLoader();
 
@@ -146,8 +148,83 @@ export class ArenaEnvironment {
       }
     }
 
-    // Place PUBG-style lunar outpost cover crates & glowing boundary pylons directly onto the moon surface!
+    // Place PUBG-style lunar outpost cover crates, glowing boundary pylons & Lobby Hero Pad!
     this.buildLunarOutpostCover();
+    this.buildLobbyLandingPad();
+  }
+
+  private buildLobbyLandingPad(): void {
+    const gy = this.getGroundHeight(0, 0);
+    const padGroup = new THREE.Group();
+    padGroup.position.set(0, gy, 0);
+
+    // Sleek octagonal lunar command pedestal flush with the crater floor
+    const baseGeo = new THREE.CylinderGeometry(1.75, 2.05, 0.14, 8);
+    const baseMat = new THREE.MeshStandardMaterial({
+      color: 0x161928,
+      roughness: 0.36,
+      metalness: 0.65,
+    });
+    const base = new THREE.Mesh(baseGeo, baseMat);
+    base.position.y = 0.04;
+    base.receiveShadow = !this.isLowQuality;
+    padGroup.add(base);
+
+    const innerGeo = new THREE.CylinderGeometry(1.38, 1.44, 0.16, 32);
+    const innerMat = new THREE.MeshStandardMaterial({
+      color: 0x1f2438,
+      roughness: 0.32,
+      metalness: 0.55,
+    });
+    const inner = new THREE.Mesh(innerGeo, innerMat);
+    inner.position.y = 0.05;
+    inner.receiveShadow = !this.isLowQuality;
+    padGroup.add(inner);
+
+    const ringGeo = new THREE.RingGeometry(1.44, 1.56, 48);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0xff2a42,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.85,
+    });
+    this.lobbyPadRing = new THREE.Mesh(ringGeo, ringMat);
+    this.lobbyPadRing.rotation.x = -Math.PI / 2;
+    this.lobbyPadRing.position.y = 0.135;
+    padGroup.add(this.lobbyPadRing);
+
+    const outerRing = new THREE.Mesh(
+      new THREE.RingGeometry(1.92, 1.98, 8),
+      new THREE.MeshBasicMaterial({
+        color: 0x2ce6ff,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.65,
+      }),
+    );
+    outerRing.rotation.x = -Math.PI / 2;
+    outerRing.position.y = 0.115;
+    padGroup.add(outerRing);
+
+    // Warm Hero Rim/Key Spotlight dedicated to illuminating REX cleanly in the Lobby!
+    const spot = new THREE.SpotLight(0xfff4ea, 18, 14, Math.PI / 4.2, 0.55, 1.4);
+    spot.position.set(1.8, 4.4, 2.8);
+    spot.target.position.set(0, 1.0, 0);
+    padGroup.add(spot);
+    padGroup.add(spot.target);
+    this.lobbySpotLight = spot;
+
+    this.group.add(padGroup);
+  }
+
+  getLobbyPadTopY(): number {
+    return this.getGroundHeight(0, 0) + 0.13;
+  }
+
+  setLobbySpotlightEnabled(enabled: boolean): void {
+    if (this.lobbySpotLight) {
+      this.lobbySpotLight.visible = enabled;
+    }
   }
 
   private buildLunarOutpostCover(): void {
@@ -267,7 +344,7 @@ export class ArenaEnvironment {
     return hx0 + (hx1 - hx0) * tz;
   }
 
-  resolveMovement(pos: THREE.Vector3, radius: number): void {
+  resolveHorizontalMovement(pos: THREE.Vector3, radius: number): void {
     // Keep within circular lunar crater perimeter
     const maxR = ARENA_HALF_SIZE - radius;
     const r = Math.hypot(pos.x, pos.z);
@@ -277,6 +354,8 @@ export class ArenaEnvironment {
     }
 
     for (const ob of this.obstacles) {
+      // Allow player to leap cleanly OVER crouch-height cover crates when jumping!
+      if (pos.y >= ob.baseY + ob.height - 0.1) continue;
       const closestX = Math.max(ob.x - ob.halfW, Math.min(pos.x, ob.x + ob.halfW));
       const closestZ = Math.max(ob.z - ob.halfD, Math.min(pos.z, ob.z + ob.halfD));
       const dx = pos.x - closestX;
@@ -299,7 +378,10 @@ export class ArenaEnvironment {
         }
       }
     }
+  }
 
+  resolveMovement(pos: THREE.Vector3, radius: number): void {
+    this.resolveHorizontalMovement(pos, radius);
     pos.y = this.getGroundHeight(pos.x, pos.z);
   }
 
@@ -325,6 +407,9 @@ export class ArenaEnvironment {
     const s = 0.85 + Math.sin(elapsed * 3.2) * 0.18;
     for (const b of this.beaconRings) {
       b.scale.setScalar(s);
+    }
+    if (this.lobbyPadRing) {
+      (this.lobbyPadRing.material as THREE.MeshBasicMaterial).opacity = 0.65 + Math.sin(elapsed * 2.6) * 0.22;
     }
   }
 

@@ -45,7 +45,7 @@ export interface ArenaHudSnapshot {
   ammo: number;
   magSize: number;
   reloading: boolean;
-  stance: "stand" | "sprint" | "crouch";
+  stance: "stand" | "sprint" | "crouch" | "jump";
   adsActive: boolean;
   cursorLocked: boolean;
   crosshairSpread: number;
@@ -54,6 +54,9 @@ export interface ArenaHudSnapshot {
   boss: BossHudState;
   endlessMode: boolean;
 }
+
+const JUMP_VELOCITY = 7.6;
+const MOON_GRAVITY = 17.5;
 
 export class ArenaEngine {
   private readonly container: HTMLElement;
@@ -98,11 +101,13 @@ export class ArenaEngine {
   private activeWeaponId: WeaponId = this.profile.selectedPrimary;
   private readonly ammoByWeapon = new Map<WeaponId, number>();
 
-  // PUBG Over-the-Shoulder 3rd-Person Camera angles
-  private camYaw = 0; // Direction camera looks forward (radians; 0 = -Z? Let's define forward = (-sin(camYaw), -cos(camYaw)))
-  private camPitch = 0.14; // Slight downward look over shoulder
+  // PUBG Over-the-Shoulder 3rd-Person Camera + Lunar Jump Physics
+  private camYaw = 0;
+  private camPitch = 0.14;
   private isCrouching = false;
-  private stance: "stand" | "sprint" | "crouch" = "stand";
+  private isGrounded = true;
+  private verticalVel = 0;
+  private stance: "stand" | "sprint" | "crouch" | "jump" = "stand";
   private cursorLocked = false;
 
   private fireCooldown = 0;
@@ -119,13 +124,18 @@ export class ArenaEngine {
   private nextToastId = 1;
   private readonly toasts: Array<PickupToast & { expiresAt: number }> = [];
 
+  // Pre-allocated scratch vectors (ZERO per-frame garbage collection!)
   private readonly raycaster = new THREE.Raycaster();
   private readonly centerNdc = new THREE.Vector2(0, 0);
   private readonly muzzleTmp = new THREE.Vector3();
   private readonly aimTargetTmp = new THREE.Vector3();
   private readonly aimDirTmp = new THREE.Vector3();
+  private readonly shotDirTmp = new THREE.Vector3();
   private readonly camTargetTmp = new THREE.Vector3();
   private readonly camDesiredTmp = new THREE.Vector3();
+  private readonly enemyCenterTmp = new THREE.Vector3();
+  private readonly toCenterTmp = new THREE.Vector3();
+  private readonly fxPosTmp = new THREE.Vector3();
 
   constructor(
     container: HTMLElement,
@@ -140,7 +150,7 @@ export class ArenaEngine {
     const w = Math.max(container.clientWidth, 300);
     const h = Math.max(container.clientHeight, 300);
 
-    this.camera = new THREE.PerspectiveCamera(56, w / h, 0.12, 180);
+    this.camera = new THREE.PerspectiveCamera(54, w / h, 0.12, 180);
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: !this.isLowQuality,
@@ -151,7 +161,7 @@ export class ArenaEngine {
     this.renderer.setSize(w, h, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.1;
     if (!this.isLowQuality) {
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -175,6 +185,7 @@ export class ArenaEngine {
     this.enemies = new EnemyManager(this.scene);
     this.loot = new LootManager(this.scene);
     this.input = new InputController(canvas, this.settings, {
+      onJump: () => this.triggerJump(),
       onReload: () => this.startReload(),
       onSwapSlot: () => this.swapPrimarySecondary(),
       onSelectSlot: (slot) => this.equipMatchSlot(slot),
@@ -196,7 +207,7 @@ export class ArenaEngine {
 
   private async bootstrap(): Promise<void> {
     try {
-      this.loadStatus = "Loading REX 3D Character (9 animations)...";
+      this.loadStatus = "Loading REX 3D Character (19 animations)...";
       this.emitHud();
       await this.hero.load((pct) => {
         if (this.disposed) return;
@@ -212,7 +223,7 @@ export class ArenaEngine {
 
       if (this.disposed) return;
       this.loadProgress = 68;
-      this.loadStatus = "Loading NPCs, Boss, Loot & Footstep Audio...";
+      this.loadStatus = "Loading NPCs, Boss, Loot & Audio...";
       this.emitHud();
       await Promise.all([
         this.enemies.loadTemplates(this.isLowQuality),
@@ -233,7 +244,7 @@ export class ArenaEngine {
     }
   }
 
-  /** Enter the separate 3D Character Lobby where player inspects REX, counts Cash & picks Loadout */
+  /** Separate 3D Character Lobby: REX stands tall & weapon-less in `orc_idle` on the illuminated Lunar Pad! */
   enterLobby(): void {
     this.input.exitPointerLock();
     this.input.clearAll();
@@ -243,19 +254,28 @@ export class ArenaEngine {
     this.loot.clearAll();
 
     this.isCrouching = false;
+    this.isGrounded = true;
+    this.verticalVel = 0;
     this.stance = "stand";
     this.awaitingBossChest = false;
-    const gy = this.arena.getGroundHeight(0, 0);
-    this.hero.reset(0, gy, 0, 0.25);
+    this.arena.setLobbySpotlightEnabled(true);
+
+    const padY = this.arena.getLobbyPadTopY();
+    this.hero.enterLobbyPose(0, padY, 0, 0.22);
     this.activeSlot = "primary";
     this.activeWeaponId = this.primaryWeaponId;
-    void this.hero.equipWeapon(this.activeWeaponId);
+
+    // Snap camera immediately for crisp Lobby frame on entry
+    this.camera.fov = 42;
+    this.camera.updateProjectionMatrix();
+    this.camera.position.set(0.62, padY + 1.32, 3.45);
+    this.camera.lookAt(-0.42, padY + 0.96, 0);
 
     this.phase = "lobby";
     this.emitHud();
   }
 
-  /** Choose Primary or Secondary in the Lobby before starting the match! */
+  /** Choose Primary or Secondary in the Lobby before starting! (Keeps REX weapon-less in `orc_idle` in Lobby.) */
   async chooseLobbyWeapon(id: WeaponId): Promise<void> {
     const def = WEAPON_BY_ID[id];
     if (!def) return;
@@ -273,13 +293,16 @@ export class ArenaEngine {
 
     this.audio.unlock();
     this.audio.playWeaponEquip(id);
-    await this.hero.equipWeapon(id);
+    // Pre-cache chosen GLB while keeping REX weapon-less in `orc_idle` inside the Lobby!
+    await this.hero.equipWeapon(id, false);
     this.emitHud();
   }
 
-  /** Start a fresh match carrying ONLY the 2 weapons chosen in the Lobby! */
+  /** Deploy to Moon Crater Arena carrying strictly the 2 chosen Lobby weapons! */
   startMatch(): void {
     this.audio.unlock();
+    this.arena.setLobbySpotlightEnabled(false);
+
     this.hp = this.maxHp;
     this.score = 0;
     this.kills = 0;
@@ -293,6 +316,8 @@ export class ArenaEngine {
     this.cameraShake = 0;
     this.recoilSpread = 0;
     this.isCrouching = false;
+    this.isGrounded = true;
+    this.verticalVel = 0;
     this.stance = "stand";
     this.toasts.length = 0;
 
@@ -306,13 +331,12 @@ export class ArenaEngine {
     this.input.clearAll();
 
     const sy = this.arena.getGroundHeight(0, 12);
-    this.camYaw = 0; // Looking straight toward -Z across the craters
+    this.camYaw = 0;
     this.camPitch = 0.14;
-    this.hero.reset(0, sy, 12, Math.PI);
-
     this.activeSlot = "primary";
     this.activeWeaponId = this.primaryWeaponId;
-    void this.hero.equipWeapon(this.activeWeaponId);
+    this.hero.reset(0, sy, 12, Math.PI);
+    void this.hero.equipWeapon(this.activeWeaponId, true);
 
     const waveInfo = this.enemies.spawnWave(1, this.hero.pos, this.arena);
     this.waveBanner = waveInfo.label;
@@ -323,12 +347,16 @@ export class ArenaEngine {
 
   jumpToBossWave(): void {
     this.audio.unlock();
+    this.arena.setLobbySpotlightEnabled(false);
+
     this.hp = this.maxHp;
     this.wave = 3;
     this.endlessMode = false;
     this.awaitingBossChest = false;
     this.waveDelayTimer = 0;
     this.isCrouching = false;
+    this.isGrounded = true;
+    this.verticalVel = 0;
     this.combatPool.clearAll();
     this.enemies.clearAll();
     this.loot.clearAll();
@@ -338,7 +366,7 @@ export class ArenaEngine {
     this.camYaw = 0;
     this.camPitch = 0.12;
     this.hero.reset(0, sy, 12, Math.PI);
-    void this.hero.equipWeapon(this.activeWeaponId);
+    void this.hero.equipWeapon(this.activeWeaponId, true);
 
     const waveInfo = this.enemies.spawnWave(3, this.hero.pos, this.arena);
     this.waveBanner = waveInfo.label;
@@ -352,8 +380,10 @@ export class ArenaEngine {
     this.awaitingBossChest = false;
     this.hp = Math.min(this.maxHp, this.hp + 50);
     this.wave += 1;
+    this.isGrounded = true;
+    this.verticalVel = 0;
     this.hero.reset(this.hero.pos.x, this.hero.pos.y, this.hero.pos.z, this.hero.yaw);
-    void this.hero.equipWeapon(this.activeWeaponId);
+    void this.hero.equipWeapon(this.activeWeaponId, true);
     const waveInfo = this.enemies.spawnWave(this.wave, this.hero.pos, this.arena);
     this.waveBanner = waveInfo.label;
     this.phase = "playing";
@@ -379,6 +409,21 @@ export class ArenaEngine {
     this.input.togglePointerLock();
   }
 
+  triggerJump(): void {
+    if (this.phase !== "playing" || !this.isGrounded) return;
+    if (this.isCrouching) {
+      this.isCrouching = false;
+    }
+    this.isGrounded = false;
+    this.verticalVel = JUMP_VELOCITY;
+    this.stance = "jump";
+    this.audio.unlock();
+    this.audio.updateFootsteps("idle");
+    this.audio.playJump();
+    this.hero.triggerJump();
+    this.emitHud();
+  }
+
   equipMatchSlot(slot: WeaponSlot): void {
     const nextId = slot === "primary" ? this.primaryWeaponId : this.secondaryWeaponId;
     if (this.activeWeaponId === nextId) return;
@@ -388,7 +433,7 @@ export class ArenaEngine {
     this.fireCooldown = 0.14;
     this.audio.unlock();
     this.audio.playWeaponEquip(nextId);
-    void this.hero.equipWeapon(nextId);
+    void this.hero.equipWeapon(nextId, true);
     this.emitHud();
   }
 
@@ -397,7 +442,7 @@ export class ArenaEngine {
   }
 
   toggleCrouch(): void {
-    if (this.phase !== "playing") return;
+    if (this.phase !== "playing" || !this.isGrounded) return;
     this.isCrouching = !this.isCrouching;
     this.emitHud();
   }
@@ -481,31 +526,29 @@ export class ArenaEngine {
     this.elapsed += dt;
     this.arena.update(this.elapsed);
 
-    // Expire old pickup toasts
     for (let i = this.toasts.length - 1; i >= 0; i--) {
       if (this.elapsed >= this.toasts[i].expiresAt) {
         this.toasts.splice(i, 1);
       }
     }
 
-    if (this.hitmarkerTimer > 0) {
-      this.hitmarkerTimer = Math.max(0, this.hitmarkerTimer - dt);
-    }
-    if (this.recoilSpread > 0) {
-      this.recoilSpread = Math.max(0, this.recoilSpread - dt * 2.4);
-    }
+    if (this.hitmarkerTimer > 0) this.hitmarkerTimer = Math.max(0, this.hitmarkerTimer - dt);
+    if (this.recoilSpread > 0) this.recoilSpread = Math.max(0, this.recoilSpread - dt * 2.4);
 
-    // 1. LOBBY SHOWCASE MODE
+    // 1. SEPARATE 3D LOBBY SHOWCASE (Weapon-less `orc_idle` on the Glowing Lunar Landing Pad!)
     if (this.phase === "lobby") {
-      this.hero.yaw = 0.28 + Math.sin(this.elapsed * 0.45) * 0.35;
-      this.hero.update(dt, "idle", false, false, false);
+      const padY = this.arena.getLobbyPadTopY();
+      this.hero.pos.set(0, padY, 0);
+      this.hero.yaw = 0.22 + Math.sin(this.elapsed * 0.42) * 0.28;
+      this.hero.update(dt, "idle", false, false, false, false, true);
 
-      // Frame REX heroically on the right-center of the sunlit Moon Crater Field!
-      const gy = this.hero.pos.y;
-      this.camDesiredTmp.set(0.55, gy + 1.48, 3.35);
-      this.camTargetTmp.set(-0.32, gy + 1.04, 0.0);
-      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 44, Math.min(1, dt * 6));
-      this.camera.updateProjectionMatrix();
+      const camSwayX = Math.sin(this.elapsed * 0.35) * 0.25;
+      this.camDesiredTmp.set(0.62 + camSwayX, padY + 1.32, 3.45);
+      this.camTargetTmp.set(-0.42, padY + 0.96, 0.0);
+      if (Math.abs(this.camera.fov - 42) > 0.05) {
+        this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 42, Math.min(1, dt * 6));
+        this.camera.updateProjectionMatrix();
+      }
       this.camera.position.lerp(this.camDesiredTmp, Math.min(1, dt * 6));
       this.camera.lookAt(this.camTargetTmp);
       return;
@@ -516,7 +559,6 @@ export class ArenaEngine {
     let gait: MovementGait = "idle";
 
     if (isPlaying) {
-      // Mouse / Touch Look rotates PUBG Over-the-Shoulder Camera
       const { dx, dy } = this.input.consumeLookDelta();
       this.camYaw -= dx * 0.0028;
       this.camPitch = Math.max(-0.42, Math.min(0.68, this.camPitch + dy * 0.0024));
@@ -525,47 +567,64 @@ export class ArenaEngine {
       const moving = Math.hypot(localMove.forward, localMove.right) > 0.05;
       const wantsSprint = this.input.isSprinting() && localMove.forward > 0.2 && !this.input.aimingAds;
 
-      // Sprinting cleanly stands REX up from crouch (just like PUBG!)
       if (wantsSprint && this.isCrouching) {
         this.isCrouching = false;
       }
 
-      if (moving) {
+      if (moving && this.isGrounded) {
         gait = this.isCrouching ? "crouch" : wantsSprint ? "run" : "walk";
       } else {
         gait = "idle";
       }
-      this.stance = this.isCrouching ? "crouch" : gait === "run" ? "sprint" : "stand";
+      this.stance = !this.isGrounded ? "jump" : this.isCrouching ? "crouch" : gait === "run" ? "sprint" : "stand";
 
-      // Camera-relative horizontal basis vectors:
-      // Forward = (-sin(camYaw), -cos(camYaw)), Right = (cos(camYaw), -sin(camYaw))
       const fwdX = -Math.sin(this.camYaw);
       const fwdZ = -Math.cos(this.camYaw);
       const rightX = Math.cos(this.camYaw);
       const rightZ = -Math.sin(this.camYaw);
 
-      const speed = gait === "run" ? 8.3 : gait === "crouch" ? 2.85 : 5.05;
-      const moveX = (fwdX * localMove.forward + rightX * localMove.right) * speed;
-      const moveZ = (fwdZ * localMove.forward + rightZ * localMove.right) * speed;
+      const moveSpeed = !this.isGrounded
+        ? wantsSprint
+          ? 7.2
+          : 5.2
+        : gait === "run"
+          ? 8.3
+          : gait === "crouch"
+            ? 2.85
+            : 5.05;
 
-      this.hero.pos.x += moveX * dt;
-      this.hero.pos.z += moveZ * dt;
-      this.arena.resolveMovement(this.hero.pos, 0.56);
+      this.hero.pos.x += (fwdX * localMove.forward + rightX * localMove.right) * moveSpeed * dt;
+      this.hero.pos.z += (fwdZ * localMove.forward + rightZ * localMove.right) * moveSpeed * dt;
+      this.arena.resolveHorizontalMovement(this.hero.pos, 0.56);
 
-      // Update REX facing yaw: aligned with camera aim forward (PUBG tactical over-the-shoulder stance!)
+      // Real Lunar Jump Physics & Grounding!
+      const groundY = this.arena.getGroundHeight(this.hero.pos.x, this.hero.pos.z);
+      if (!this.isGrounded) {
+        this.verticalVel -= MOON_GRAVITY * dt;
+        this.hero.pos.y += this.verticalVel * dt;
+        if (this.hero.pos.y <= groundY) {
+          this.hero.pos.y = groundY;
+          this.verticalVel = 0;
+          this.isGrounded = true;
+          this.audio.playLand();
+        }
+      } else {
+        this.hero.pos.y = groundY;
+      }
+
+      // Align REX smoothly with camera forward (PUBG tactical over-the-shoulder aiming!)
       const aimForwardYaw = Math.atan2(fwdX, fwdZ);
       let diff = aimForwardYaw - this.hero.yaw;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
       this.hero.yaw += diff * Math.min(1, dt * 16);
 
-      // Sync Moon gravel footsteps to exact movement gait (walk normal, run fast, crouch slow!)
-      this.audio.updateFootsteps(gait);
+      this.audio.updateFootsteps(this.isGrounded ? gait : "idle");
     } else {
       this.audio.updateFootsteps("idle");
     }
 
-    // Update PUBG Over-the-Shoulder Camera FIRST so Crosshair Raycast uses up-to-date camera matrix!
+    // Update PUBG Over-the-Shoulder Camera FIRST
     if (this.phase === "victory") {
       const orbitAngle = this.hero.yaw + Math.sin(this.elapsed * 0.9) * 0.7;
       this.camDesiredTmp.set(
@@ -574,13 +633,15 @@ export class ArenaEngine {
         this.hero.pos.z + Math.cos(orbitAngle) * 3.8,
       );
       this.camTargetTmp.set(this.hero.pos.x, this.hero.pos.y + 1.15, this.hero.pos.z);
-      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 48, Math.min(1, dt * 6));
-      this.camera.updateProjectionMatrix();
+      if (Math.abs(this.camera.fov - 48) > 0.05) {
+        this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 48, Math.min(1, dt * 6));
+        this.camera.updateProjectionMatrix();
+      }
       this.camera.position.lerp(this.camDesiredTmp, Math.min(1, dt * 6));
       this.camera.lookAt(this.camTargetTmp);
     } else {
       const isAds = isPlaying && this.input.aimingAds;
-      const targetFov = isAds ? 40 : gait === "run" ? 62 : 55;
+      const targetFov = isAds ? 40 : gait === "run" ? 61 : 54;
       if (Math.abs(this.camera.fov - targetFov) > 0.05) {
         this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 10));
         this.camera.updateProjectionMatrix();
@@ -602,12 +663,10 @@ export class ArenaEngine {
       const pivotY = this.hero.pos.y + shoulderHeight;
       const pivotZ = this.hero.pos.z + rightZ * shoulderRight;
 
-      // Camera positioned behind + slightly above right shoulder
       const desiredX = pivotX + sinY * cosP * camDist;
       const desiredY = pivotY + sinP * camDist + 0.18;
       const desiredZ = pivotZ + cosY * cosP * camDist;
 
-      // Prevent camera clipping under lunar crater ridges!
       const minCamY = this.arena.getGroundHeight(desiredX, desiredZ) + 0.55;
       this.camDesiredTmp.set(desiredX, Math.max(minCamY, desiredY), desiredZ);
 
@@ -618,8 +677,6 @@ export class ArenaEngine {
       }
 
       this.camera.position.lerp(this.camDesiredTmp, Math.min(1, dt * 18));
-
-      // Look forward along camera ray past shoulder so center crosshair points cleanly downrange
       this.camTargetTmp.set(
         pivotX - sinY * cosP * 28,
         pivotY - sinP * 28,
@@ -629,7 +686,6 @@ export class ArenaEngine {
       this.camera.updateMatrixWorld(true);
     }
 
-    // Compute exact 3D crosshair aim point down center of screen (NDC 0, 0)
     const crosshairPoint = this.computeCrosshairTarget(this.aimTargetTmp);
     this.hero.getMuzzleWorldPos(this.muzzleTmp, this.isCrouching);
     this.aimDirTmp.subVectors(crosshairPoint, this.muzzleTmp).normalize();
@@ -653,17 +709,17 @@ export class ArenaEngine {
       }
     }
 
-    // Update Hero animations & weapon aim placement
     this.hero.update(
       dt,
       gait,
       this.isCrouching,
+      !this.isGrounded,
       this.phase === "gameover",
       this.phase === "victory",
+      false,
       isPlaying ? this.aimDirTmp : undefined,
     );
 
-    // Update Enemies (NPC 1, NPC 2, Level 1 Boss)
     if (isPlaying) {
       this.enemies.update(
         dt,
@@ -678,15 +734,13 @@ export class ArenaEngine {
         },
         (isBoss) => this.audio.playEnemyShot(isBoss),
       );
-    }
 
-    // Update Loot Drops (Medkit, Cash Bundle, Boss Treasure Chest!)
-    if (isPlaying) {
       this.loot.update(dt, this.hero.pos, (evt, worldPos) => {
         this.audio.playPickup(evt.kind);
         this.pushToast(evt.kind, evt.label);
+        this.fxPosTmp.set(worldPos.x, worldPos.y + 0.6, worldPos.z);
         this.combatPool.spawnImpactBurst(
-          new THREE.Vector3(worldPos.x, worldPos.y + 0.6, worldPos.z),
+          this.fxPosTmp,
           evt.kind === "medkit" ? 0x35ff8d : evt.kind === "cash" ? 0x2ce6ff : 0xffd24d,
           evt.kind === "chest" ? 20 : 8,
         );
@@ -699,7 +753,6 @@ export class ArenaEngine {
           saveProfile(this.profile);
         }
 
-        // Claiming the Boss Treasure Chest triggers the Victory Celebration!
         if (evt.kind === "chest" && this.awaitingBossChest) {
           this.awaitingBossChest = false;
           this.phase = "victory";
@@ -712,7 +765,6 @@ export class ArenaEngine {
       });
     }
 
-    // Update Object-Pooled Projectiles & Sparks
     this.combatPool.update(
       dt,
       this.arena,
@@ -728,7 +780,6 @@ export class ArenaEngine {
       (dmg) => this.damagePlayer(dmg),
     );
 
-    // Wave progression check
     if (isPlaying && this.enemies.getLivingCount() === 0 && !this.awaitingBossChest) {
       this.waveDelayTimer += dt;
       if (this.waveDelayTimer >= 1.5) {
@@ -744,7 +795,6 @@ export class ArenaEngine {
       }
     }
 
-    // Periodic lightweight HUD sync (12 Hz)
     this.hudEmitAccum += dt;
     if (this.hudEmitAccum >= 0.085) {
       this.hudEmitAccum = 0;
@@ -757,8 +807,9 @@ export class ArenaEngine {
     this.score += killed.scoreValue;
     this.profile.totalKills += 1;
 
+    this.fxPosTmp.set(killed.pos.x, killed.pos.y + 1.2, killed.pos.z);
     this.combatPool.spawnImpactBurst(
-      new THREE.Vector3(killed.pos.x, killed.pos.y + 1.2, killed.pos.z),
+      this.fxPosTmp,
       killed.isBoss ? 0xffc845 : 0x2ce6ff,
       killed.isBoss ? 22 : 10,
     );
@@ -775,7 +826,6 @@ export class ArenaEngine {
         this.pushToast("chest", "BOSS CHEST DROPPED!");
       }
     } else {
-      // NPCs drop Medkits and Cash Bundles!
       this.loot.spawnNpcDrops(killed.pos, this.arena, this.hp / this.maxHp);
     }
 
@@ -783,28 +833,25 @@ export class ArenaEngine {
     this.emitHud();
   }
 
-  /** Cast a center-screen crosshair ray to find the exact 3D point under the player's PUBG crosshair */
+  /** Zero-GC center-screen crosshair aim raycast */
   private computeCrosshairTarget(out: THREE.Vector3): THREE.Vector3 {
     this.raycaster.setFromCamera(this.centerNdc, this.camera);
     const ray = this.raycaster.ray;
-
     let bestDist = 65;
 
-    // 1. Check living enemies first (generous chest bounding spheres for responsive crosshair shooting!)
     for (const e of this.enemies.enemies) {
       if (!e.alive) continue;
-      const center = new THREE.Vector3(e.pos.x, e.pos.y + e.height * 0.56, e.pos.z);
-      const toCenter = center.clone().sub(ray.origin);
-      const proj = toCenter.dot(ray.direction);
+      this.enemyCenterTmp.set(e.pos.x, e.pos.y + e.height * 0.56, e.pos.z);
+      this.toCenterTmp.subVectors(this.enemyCenterTmp, ray.origin);
+      const proj = this.toCenterTmp.dot(ray.direction);
       if (proj < 1.5 || proj > bestDist) continue;
-      const perpSq = toCenter.lengthSq() - proj * proj;
+      const perpSq = this.toCenterTmp.lengthSq() - proj * proj;
       const hitR = e.radius * 1.15;
       if (perpSq <= hitR * hitR) {
         bestDist = proj;
       }
     }
 
-    // 2. Check Moon terrain & cover blocks
     const envHits = this.raycaster.intersectObjects(this.arena.raycastMeshes, false);
     if (envHits.length > 0 && envHits[0].distance > 2.2 && envHits[0].distance < bestDist) {
       bestDist = envHits[0].distance;
@@ -853,7 +900,8 @@ export class ArenaEngine {
           if (dot > 0.1 || dist < 2.0) {
             this.hitmarkerTimer = 0.14;
             this.enemies.applyDamage(e.id, def.damage, e.pos, 0, (killed) => this.handleEnemyKilled(killed));
-            this.combatPool.spawnImpactBurst(new THREE.Vector3(e.pos.x, e.pos.y + 1.15, e.pos.z), def.colorHex, 8);
+            this.fxPosTmp.set(e.pos.x, e.pos.y + 1.15, e.pos.z);
+            this.combatPool.spawnImpactBurst(this.fxPosTmp, def.colorHex, 8);
           }
         }
       }
@@ -863,25 +911,23 @@ export class ArenaEngine {
 
     this.combatPool.triggerMuzzleFlash(muzzle, def.colorHex);
 
-    // Compute accurate 3D shot vector from muzzle -> crosshair world target
-    const baseDir = this.aimDirTmp.subVectors(crosshairPoint, muzzle).normalize();
-    // Crouch & ADS tighten weapon spread just like PUBG!
+    this.aimDirTmp.subVectors(crosshairPoint, muzzle).normalize();
     const stanceSpreadMult = (this.isCrouching ? 0.65 : 1.0) * (this.input.aimingAds ? 0.55 : 1.0);
 
     for (let i = 0; i < def.pellets; i++) {
       const spread = def.spreadRad * stanceSpreadMult;
-      const dir = baseDir.clone();
+      this.shotDirTmp.copy(this.aimDirTmp);
       if (spread > 0) {
-        dir.x += (Math.random() - 0.5) * spread * 2;
-        dir.y += (Math.random() - 0.5) * spread * 1.4;
-        dir.z += (Math.random() - 0.5) * spread * 2;
-        dir.normalize();
+        this.shotDirTmp.x += (Math.random() - 0.5) * spread * 2;
+        this.shotDirTmp.y += (Math.random() - 0.5) * spread * 1.4;
+        this.shotDirTmp.z += (Math.random() - 0.5) * spread * 2;
+        this.shotDirTmp.normalize();
       }
       this.combatPool.spawnProjectile({
         fromPlayer: true,
         style: def.fireStyle,
         origin: muzzle,
-        direction: dir,
+        direction: this.shotDirTmp,
         speed: def.projectileSpeed,
         damage: def.damage,
         range: def.range,
@@ -915,7 +961,7 @@ export class ArenaEngine {
 
   private emitHud(): void {
     const def = WEAPON_BY_ID[this.activeWeaponId];
-    const baseSpread = this.stance === "sprint" ? 18 : this.stance === "crouch" ? 6 : 11;
+    const baseSpread = !this.isGrounded ? 22 : this.stance === "sprint" ? 18 : this.stance === "crouch" ? 6 : 11;
     const adsReduce = this.input.aimingAds ? 0.5 : 1;
     const crosshairSpread = Math.round((baseSpread + this.recoilSpread * 16) * adsReduce);
 

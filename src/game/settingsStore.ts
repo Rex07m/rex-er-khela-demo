@@ -5,6 +5,7 @@ export type KeyAction =
   | "backward"
   | "left"
   | "right"
+  | "jump"
   | "sprint"
   | "crouch"
   | "reload"
@@ -39,6 +40,7 @@ export const KEY_ACTION_LABELS: Record<KeyAction, string> = {
   backward: "Move Backward",
   left: "Move Left",
   right: "Move Right",
+  jump: "Jump",
   sprint: "Run / Sprint",
   crouch: "Crouch Toggle",
   reload: "Reload Weapon",
@@ -54,6 +56,7 @@ export const DEFAULT_KEYBINDS: Keybinds = {
   backward: "KeyS",
   left: "KeyA",
   right: "KeyD",
+  jump: "Space",
   sprint: "ShiftLeft",
   crouch: "KeyC",
   reload: "KeyR",
