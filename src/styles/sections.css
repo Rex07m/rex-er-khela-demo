@@ -190,6 +190,10 @@
   padding-block: clamp(2.5rem, 7vw, 5rem);
 }
 
+.hero-container {
+  width: min(100% - 2rem, 1320px);
+}
+
 .hero-grid {
   display: grid;
   grid-template-columns: 1fr;
@@ -198,7 +202,7 @@
 }
 
 .hero-card {
-  padding: clamp(1.5rem, 3.8vw, 2.75rem);
+  padding: clamp(1.25rem, 3.8vw, 2.75rem);
   border-radius: var(--radius-lg);
   position: relative;
   overflow: hidden;
@@ -218,19 +222,38 @@
 
 .hero-title {
   font-family: var(--font-display);
-  font-size: clamp(2.6rem, 8vw, 5.1rem);
-  line-height: 0.98;
+  font-size: clamp(2.05rem, 5.2vw, 4.65rem);
+  line-height: 1.02;
   letter-spacing: -0.035em;
-  margin: 1rem 0 0.85rem;
+  margin: 1rem 0 0.9rem;
   color: var(--accent-cream);
 }
 
-.hero-title .accent {
+.hero-title-static {
   display: block;
-  background: linear-gradient(90deg, var(--accent-crimson), #ff6f52 55%, var(--accent-cyan));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+}
+
+.hero-rotating-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 0.16em;
+  font-size: 0.84em;
+  line-height: 1.06;
+  max-width: 100%;
+  padding: 0.1em 0.3em;
+  border-radius: 0.18em;
+  box-shadow: 0 12px 32px rgba(255, 42, 66, 0.36);
+}
+
+.hero-rotating-split {
+  overflow: hidden;
+  padding-bottom: 0.06em;
+}
+
+@media (max-width: 440px) {
+  .hero-rotating-badge {
+    font-size: clamp(1.42rem, 6.4vw, 1.72rem);
+  }
 }
 
 .hero-bengali {
@@ -244,7 +267,7 @@
 .hero-intro {
   font-size: clamp(1rem, 1.6vw, 1.12rem);
   color: var(--text-secondary);
-  max-width: 54ch;
+  max-width: 64ch;
   margin: 0 0 1.65rem;
 }
 
@@ -809,7 +832,7 @@
     display: none;
   }
   .hero-grid {
-    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+    grid-template-columns: minmax(0, 1.55fr) minmax(0, 0.55fr);
   }
   .about-grid {
     grid-template-columns: 340px minmax(0, 1fr);
@@ -821,5 +844,11 @@
   .contact-grid {
     grid-template-columns: 1.25fr 0.85fr;
     align-items: start;
+  }
+}
+
+@media (min-width: 1160px) {
+  .hero-grid {
+    grid-template-columns: minmax(0, 840px) minmax(0, 1fr);
   }
 }

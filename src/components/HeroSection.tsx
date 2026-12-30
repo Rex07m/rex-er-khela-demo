@@ -8,7 +8,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import type { SiteContent } from "../types/content";
-import { TextMorph } from "./TextMorph";
+import RotatingText from "./RotatingText";
 
 interface HeroSectionProps {
   content: SiteContent;
@@ -34,7 +34,7 @@ export function HeroSection({
   onPlayClick,
 }: HeroSectionProps) {
   const { brand, stats, game } = content;
-  const morphWords = [
+  const rotatingTitles = [
     brand.heroHeadlineAccent,
     "BENGALI GAMING.",
     "VIRAL REELS.",
@@ -43,7 +43,7 @@ export function HeroSection({
 
   return (
     <section id="top" className="hero-section">
-      <div className="container hero-grid">
+      <div className="container hero-container hero-grid">
         <div className="glass-panel hero-card">
           <span className="eyebrow">
             <Sparkles size={14} aria-hidden="true" />
@@ -51,14 +51,21 @@ export function HeroSection({
           </span>
 
           <h1 className="hero-title">
-            {brand.heroHeadlineTop}
-            <span className="accent">
-              <TextMorph
-                words={morphWords}
-                intervalMs={3100}
-                reducedMotion={prefersReducedMotion}
-              />
-            </span>
+            <span className="hero-title-static">{brand.heroHeadlineTop}</span>
+            <RotatingText
+              texts={rotatingTitles}
+              effect="slide"
+              direction="up"
+              highlight={true}
+              highlightColor="#ff2a42"
+              staggerFrom="last"
+              staggerDuration={0.025}
+              rotationInterval={2500}
+              auto={!prefersReducedMotion}
+              pauseOnHover={true}
+              mainClassName="hero-rotating-badge"
+              splitLevelClassName="hero-rotating-split"
+            />
           </h1>
 
           <p className="hero-bengali">
