@@ -1,3 +1,4 @@
+import type { GameSettings } from "./settingsStore";
 import type { WeaponId } from "./weaponsData";
 
 type SoundKey =
@@ -10,7 +11,10 @@ type SoundKey =
   | "pistol_shoot"
   | "shotgun_shoot"
   | "claymore_equip"
-  | "rifle_burst";
+  | "rifle_burst"
+  | "footsteps";
+
+export type MovementGait = "idle" | "crouch" | "walk" | "run";
 
 const SOUND_URLS: Record<SoundKey, string> = {
   bow_shoot: "/audio/bow_shoot.mp3",
@@ -23,6 +27,7 @@ const SOUND_URLS: Record<SoundKey, string> = {
   shotgun_shoot: "/audio/shotgun_shoot.mp3",
   claymore_equip: "/audio/claymore_equip.mp3",
   rifle_burst: "/audio/rifle_burst.mp3",
+  footsteps: "/audio/footsteps.mp3",
 };
 
 interface PlayOptions {
@@ -36,26 +41,66 @@ interface PlayOptions {
 
 export class AudioManager {
   private ctx: AudioContext | null = null;
-  private masterGain: GainNode | null = null;
+  private sfxGain: GainNode | null = null;
+  private musicGain: GainNode | null = null;
   private readonly buffers = new Map<SoundKey, AudioBuffer>();
   private readonly pendingTimers: number[] = [];
-  private muted = false;
+
+  private sfxVolume = 0.82;
+  private musicVolume = 0.42;
+  private sfxMuted = false;
+  private musicMuted = false;
   private disposed = false;
+
+  // Looping lunar gravel footsteps source (rate shifts smoothly for crouch/walk/run!)
+  private footstepSource: AudioBufferSourceNode | null = null;
+  private footstepGain: GainNode | null = null;
+  private currentGait: MovementGait = "idle";
+
+  // Subtle procedural lunar synth ambient music loop
+  private musicIntervalId: number | null = null;
+  private musicStep = 0;
+
+  constructor(settings: GameSettings) {
+    this.applySettings(settings);
+  }
 
   private ensureContext(): AudioContext | null {
     if (this.disposed) return null;
     if (!this.ctx) {
-      const AudioCtor = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      const AudioCtor =
+        window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtor) return null;
       this.ctx = new AudioCtor();
-      this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = this.muted ? 0 : 0.78;
-      this.masterGain.connect(this.ctx.destination);
+
+      this.sfxGain = this.ctx.createGain();
+      this.sfxGain.gain.value = this.sfxMuted ? 0 : this.sfxVolume;
+      this.sfxGain.connect(this.ctx.destination);
+
+      this.musicGain = this.ctx.createGain();
+      this.musicGain.gain.value = this.musicMuted ? 0 : this.musicVolume;
+      this.musicGain.connect(this.ctx.destination);
+
+      this.startAmbientMusicLoop();
     }
     if (this.ctx.state === "suspended") {
       void this.ctx.resume();
     }
     return this.ctx;
+  }
+
+  applySettings(settings: GameSettings): void {
+    this.sfxVolume = settings.sfxVolume;
+    this.musicVolume = settings.musicVolume;
+    this.sfxMuted = settings.sfxMuted;
+    this.musicMuted = settings.musicMuted;
+
+    if (this.ctx && this.sfxGain) {
+      this.sfxGain.gain.setTargetAtTime(this.sfxMuted ? 0 : this.sfxVolume, this.ctx.currentTime, 0.025);
+    }
+    if (this.ctx && this.musicGain) {
+      this.musicGain.gain.setTargetAtTime(this.musicMuted ? 0 : this.musicVolume, this.ctx.currentTime, 0.04);
+    }
   }
 
   async loadAll(): Promise<void> {
@@ -75,7 +120,7 @@ export class AudioManager {
             this.buffers.set(key, decoded);
           }
         } catch {
-          // Non-fatal: silently skip if a browser blocks decode before user gesture
+          // Non-fatal audio decode guard
         }
       }),
     );
@@ -85,30 +130,119 @@ export class AudioManager {
     this.ensureContext();
   }
 
-  isMuted(): boolean {
-    return this.muted;
+  private startAmbientMusicLoop(): void {
+    if (this.musicIntervalId !== null) return;
+    // Deep cinematic lunar-esports synth pulse (Am - F - C - G bass + soft pad)
+    const bassNotes = [110, 110, 87.31, 87.31, 130.81, 130.81, 98.0, 98.0];
+    const arpNotes = [220, 261.63, 329.63, 261.63, 174.61, 220, 261.63, 329.63];
+
+    this.musicIntervalId = window.setInterval(() => {
+      if (this.disposed || this.musicMuted || this.musicVolume <= 0.01 || !this.ctx || !this.musicGain) return;
+      if (this.ctx.state !== "running") return;
+
+      const now = this.ctx.currentTime;
+      const idx = this.musicStep % bassNotes.length;
+      this.musicStep += 1;
+
+      // Sub bass pulse
+      const bassOsc = this.ctx.createOscillator();
+      const bassFilter = this.ctx.createBiquadFilter();
+      const bassEnv = this.ctx.createGain();
+      bassOsc.type = "sawtooth";
+      bassOsc.frequency.setValueAtTime(bassNotes[idx] * 0.5, now);
+      bassFilter.type = "lowpass";
+      bassFilter.frequency.setValueAtTime(220, now);
+      bassEnv.gain.setValueAtTime(0.0001, now);
+      bassEnv.gain.exponentialRampToValueAtTime(0.14, now + 0.08);
+      bassEnv.gain.exponentialRampToValueAtTime(0.0001, now + 0.62);
+      bassOsc.connect(bassFilter);
+      bassFilter.connect(bassEnv);
+      bassEnv.connect(this.musicGain);
+      bassOsc.start(now);
+      bassOsc.stop(now + 0.65);
+
+      // Soft lunar crystalline shimmer note every 2nd beat
+      if (this.musicStep % 2 === 0) {
+        const padOsc = this.ctx.createOscillator();
+        const padEnv = this.ctx.createGain();
+        padOsc.type = "triangle";
+        padOsc.frequency.setValueAtTime(arpNotes[idx], now);
+        padEnv.gain.setValueAtTime(0.0001, now);
+        padEnv.gain.exponentialRampToValueAtTime(0.055, now + 0.12);
+        padEnv.gain.exponentialRampToValueAtTime(0.0001, now + 0.95);
+        padOsc.connect(padEnv);
+        padEnv.connect(this.musicGain);
+        padOsc.start(now);
+        padOsc.stop(now + 1.0);
+      }
+    }, 680);
   }
 
-  toggleMute(): boolean {
-    this.muted = !this.muted;
-    if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.78, this.ctx.currentTime, 0.02);
+  updateFootsteps(gait: MovementGait): void {
+    if (this.disposed) return;
+    if (gait === this.currentGait && (gait === "idle" || this.footstepSource !== null)) {
+      return;
     }
-    return this.muted;
+    this.currentGait = gait;
+
+    if (gait === "idle" || this.sfxMuted) {
+      if (this.footstepGain && this.ctx) {
+        this.footstepGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.05);
+      }
+      if (this.footstepSource) {
+        try {
+          this.footstepSource.stop();
+        } catch {
+          // Already stopped
+        }
+        this.footstepSource = null;
+        this.footstepGain = null;
+      }
+      return;
+    }
+
+    const ctx = this.ensureContext();
+    const buf = this.buffers.get("footsteps");
+    if (!ctx || !this.sfxGain || !buf) return;
+
+    // Speed & volume tuned strictly to user spec: normal walk, faster run, slower crouch!
+    const rate = gait === "run" ? 1.48 : gait === "crouch" ? 0.68 : 1.0;
+    const vol = gait === "run" ? 0.68 : gait === "crouch" ? 0.28 : 0.48;
+
+    if (!this.footstepSource || !this.footstepGain) {
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      src.loopStart = 0.05;
+      src.loopEnd = Math.max(0.5, buf.duration - 0.12);
+      src.playbackRate.value = rate;
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, ctx.currentTime);
+      gain.gain.linearRampToValueAtTime(vol, ctx.currentTime + 0.08);
+      src.connect(gain);
+      gain.connect(this.sfxGain);
+      src.start(0, Math.random() * Math.max(0.1, buf.duration * 0.5));
+
+      this.footstepSource = src;
+      this.footstepGain = gain;
+    } else {
+      this.footstepSource.playbackRate.setTargetAtTime(rate, ctx.currentTime, 0.05);
+      this.footstepGain.gain.setTargetAtTime(vol, ctx.currentTime, 0.05);
+    }
   }
 
   private playBuffer(key: SoundKey, opts: PlayOptions = {}): void {
-    if (this.muted || this.disposed) return;
+    if (this.sfxMuted || this.disposed) return;
     const ctx = this.ensureContext();
-    if (!ctx || !this.masterGain) return;
+    if (!ctx || !this.sfxGain) return;
     const buf = this.buffers.get(key);
     if (!buf) return;
 
     const fireNow = () => {
-      if (this.muted || this.disposed || !this.ctx || !this.masterGain) return;
+      if (this.sfxMuted || this.disposed || !this.ctx || !this.sfxGain) return;
       const src = this.ctx.createBufferSource();
       src.buffer = buf;
-
       const jitter = opts.jitter ?? 0.04;
       const baseRate = opts.rate ?? 1;
       src.playbackRate.value = Math.max(0.4, baseRate + (Math.random() - 0.5) * 2 * jitter);
@@ -116,7 +250,7 @@ export class AudioManager {
       const gain = this.ctx.createGain();
       gain.gain.value = opts.volume ?? 0.75;
       src.connect(gain);
-      gain.connect(this.masterGain);
+      gain.connect(this.sfxGain);
 
       const offset = Math.min(opts.offset ?? 0, Math.max(0, buf.duration - 0.05));
       if (opts.duration !== undefined) {
@@ -138,40 +272,31 @@ export class AudioManager {
   playWeaponFire(id: WeaponId): void {
     switch (id) {
       case "assault_m4":
-        // Crisp single rifle crack sliced from rifle_burst.mp3
         this.playBuffer("rifle_burst", { offset: 0.04, duration: 0.45, volume: 0.65, rate: 1.04, jitter: 0.05 });
         break;
       case "assault_ak":
-        // Deeper heavy assault rifle shot sliced from rifle_burst.mp3
         this.playBuffer("rifle_burst", { offset: 1.02, duration: 0.52, volume: 0.72, rate: 0.90, jitter: 0.04 });
         break;
       case "smg":
-        // Tight fast SMG burst crack sliced from rifle_burst.mp3
         this.playBuffer("rifle_burst", { offset: 4.18, duration: 0.22, volume: 0.54, rate: 1.16, jitter: 0.06 });
         break;
       case "shotgun":
-        // Thunderous shotgun blast + tactical pump rack 0.28s later!
         this.playBuffer("shotgun_shoot", { volume: 0.85, rate: 1.0, jitter: 0.03 });
         this.playBuffer("weapon_equip", { volume: 0.48, rate: 1.12, jitter: 0.03, delay: 0.28 });
         break;
       case "sniper":
-        // Massive echoing AWP marksman shot
         this.playBuffer("sniper_shoot", { volume: 0.9, rate: 1.0, jitter: 0.02 });
         break;
       case "pistol":
-        // Snappy sci-fi sidearm shot
         this.playBuffer("pistol_shoot", { volume: 0.72, rate: 1.08, jitter: 0.05 });
         break;
       case "claymore":
-        // Wide rushing sword cleave
         this.playBuffer("sword_slash", { volume: 0.82, rate: 0.96, jitter: 0.05 });
         break;
       case "ranger_bow":
-        // Crisp bowstring release
         this.playBuffer("bow_shoot", { volume: 0.82, rate: 1.0, jitter: 0.05 });
         break;
       case "cleric_staff":
-        // Radiant staff orb cast shimmer
         this.playBuffer("staff_cast", { volume: 0.82, rate: 1.02, jitter: 0.06 });
         break;
     }
@@ -179,7 +304,7 @@ export class AudioManager {
 
   playWeaponEquip(id: WeaponId): void {
     if (id === "claymore") {
-      this.playBuffer("claymore_equip", { offset: 0, duration: 1.35, volume: 0.58, rate: 1.05, jitter: 0.03 });
+      this.playBuffer("claymore_equip", { offset: 0, duration: 1.25, volume: 0.55, rate: 1.05, jitter: 0.03 });
     } else if (id === "cleric_staff") {
       this.playBuffer("staff_cast", { volume: 0.45, rate: 1.25, jitter: 0.04 });
     } else if (id === "ranger_bow") {
@@ -221,8 +346,31 @@ export class AudioManager {
       this.playBuffer("sniper_shoot", { volume: 0.65, rate: 0.65, jitter: 0.02 });
       this.playBuffer("claymore_equip", { offset: 0, duration: 1.6, volume: 0.48, rate: 1.15, delay: 0.15 });
     } else {
-      this.playBuffer("staff_cast", { offset: 0, duration: 0.28, volume: 0.28, rate: 1.45, jitter: 0.08 });
+      this.playBuffer("staff_cast", { offset: 0, duration: 0.24, volume: 0.26, rate: 1.5, jitter: 0.08 });
     }
+  }
+
+  playPickup(kind: "medkit" | "cash" | "chest"): void {
+    if (this.sfxMuted || this.disposed) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+
+    const notes =
+      kind === "chest" ? [523.25, 659.25, 783.99, 1046.5] : kind === "cash" ? [659.25, 880] : [440, 587.33, 698.46];
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = kind === "chest" ? "triangle" : "sine";
+      osc.frequency.setValueAtTime(freq, now + i * 0.075);
+      gain.gain.setValueAtTime(0.001, now + i * 0.075);
+      gain.gain.exponentialRampToValueAtTime(kind === "chest" ? 0.22 : 0.14, now + i * 0.075 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.075 + 0.28);
+      osc.connect(gain);
+      gain.connect(this.sfxGain!);
+      osc.start(now + i * 0.075);
+      osc.stop(now + i * 0.075 + 0.3);
+    });
   }
 
   playPlayerHurt(): void {
@@ -231,6 +379,11 @@ export class AudioManager {
 
   dispose(): void {
     this.disposed = true;
+    this.updateFootsteps("idle");
+    if (this.musicIntervalId !== null) {
+      window.clearInterval(this.musicIntervalId);
+      this.musicIntervalId = null;
+    }
     for (const id of this.pendingTimers) {
       window.clearTimeout(id);
     }
@@ -240,6 +393,7 @@ export class AudioManager {
       void this.ctx.close();
       this.ctx = null;
     }
-    this.masterGain = null;
+    this.sfxGain = null;
+    this.musicGain = null;
   }
 }

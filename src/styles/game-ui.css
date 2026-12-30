@@ -1,4 +1,4 @@
-/* Creator Arena — Fullscreen 3D Game Overlay & Mobile Touch HUD */
+/* Creator Arena — PUBG-Style 3rd-Person Moon Shooter, Separate 3D Lobby & Settings UI */
 dialog.arena-dialog {
   width: 100vw;
   height: 100dvh;
@@ -7,13 +7,13 @@ dialog.arena-dialog {
   margin: 0;
   padding: 0;
   border: 0;
-  background: #07060d;
+  background: #04050c;
   color: var(--text-primary);
   overflow: hidden;
 }
 
 dialog.arena-dialog::backdrop {
-  background: rgba(4, 4, 10, 0.92);
+  background: rgba(4, 5, 12, 0.94);
 }
 
 .arena-root {
@@ -32,7 +32,276 @@ dialog.arena-dialog::backdrop {
   height: 100%;
 }
 
-/* Top HUD Bar */
+/* ==================== SEPARATE 3D LOBBY ==================== */
+.arena-lobby-shell {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: max(0.85rem, env(safe-area-inset-top)) clamp(0.85rem, 2.2vw, 1.8rem) max(0.9rem, env(safe-area-inset-bottom));
+  pointer-events: none;
+  background: linear-gradient(95deg, rgba(5, 6, 15, 0.86) 0%, rgba(5, 6, 15, 0.54) 44%, rgba(5, 6, 15, 0.08) 76%);
+}
+
+.arena-lobby-shell > * {
+  pointer-events: auto;
+}
+
+.arena-lobby-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.arena-lobby-brand h1 {
+  margin: 0.35rem 0 0;
+  font-family: var(--font-display);
+  font-size: clamp(1.35rem, 2.6vw, 2.05rem);
+  letter-spacing: -0.02em;
+  color: var(--accent-cream);
+}
+
+.arena-lobby-bank-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.arena-cash-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.95rem;
+  border-radius: var(--radius-pill);
+  background: rgba(15, 19, 32, 0.88);
+  border: 1px solid rgba(255, 203, 60, 0.55);
+  color: #ffd65c;
+  box-shadow: 0 0 24px rgba(255, 203, 60, 0.22);
+}
+
+.arena-cash-label {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  line-height: 1;
+}
+
+.arena-cash-badge strong {
+  font-family: var(--font-mono);
+  font-size: 1.05rem;
+  color: #ffe285;
+}
+
+.arena-mini-career {
+  display: flex;
+  gap: 0.75rem;
+  padding: 0.52rem 0.85rem;
+  border-radius: var(--radius-pill);
+  background: rgba(11, 10, 20, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.arena-mini-career strong {
+  color: var(--accent-cyan);
+  margin-left: 0.25rem;
+}
+
+.arena-lobby-panel {
+  width: min(465px, 100%);
+  max-height: calc(100dvh - 7.8rem);
+  overflow-y: auto;
+  padding: 1.1rem;
+  border-radius: var(--radius-lg);
+  background: rgba(11, 12, 24, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  backdrop-filter: blur(16px);
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.arena-loadout-summary span {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  color: var(--accent-cyan);
+}
+
+.arena-loadout-summary p {
+  margin: 0.25rem 0 0;
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+}
+
+.arena-loadout-summary strong {
+  color: var(--accent-cream);
+}
+
+.arena-loadout-section h3 {
+  margin: 0 0 0.45rem;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.arena-loadout-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+.arena-loadout-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.18rem;
+  padding: 0.58rem 0.72rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.045);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.arena-loadout-card strong {
+  font-size: 0.84rem;
+  color: var(--accent-cream);
+}
+
+.arena-loadout-card span {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--text-muted);
+}
+
+.arena-loadout-card:hover {
+  border-color: var(--border-cyan);
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.arena-loadout-card.is-selected {
+  border-color: var(--accent-crimson);
+  background: rgba(255, 42, 66, 0.22);
+  box-shadow: 0 0 20px rgba(255, 42, 66, 0.28);
+}
+
+.arena-loadout-card.is-secondary.is-selected {
+  border-color: var(--accent-cyan);
+  background: rgba(44, 230, 255, 0.18);
+  box-shadow: 0 0 20px rgba(44, 230, 255, 0.24);
+}
+
+.arena-lobby-deploy-row {
+  padding-top: 0.25rem;
+}
+
+.arena-deploy-btn {
+  width: 100%;
+  min-height: 52px;
+  font-size: 1rem;
+}
+
+/* ==================== PUBG DYNAMIC CROSSHAIR & HITMARKER ==================== */
+.arena-crosshair {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 9;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.xhair-dot {
+  position: absolute;
+  left: -2px;
+  top: -2px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 6px rgba(44, 230, 255, 0.9);
+}
+
+.xhair-tick {
+  position: absolute;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 0 5px rgba(0, 0, 0, 0.95);
+  transition: transform 0.06s ease-out;
+}
+
+.xhair-top,
+.xhair-bottom {
+  left: 0;
+  width: 2px;
+  height: 11px;
+}
+
+.xhair-top {
+  top: -11px;
+}
+
+.xhair-bottom {
+  top: 0;
+}
+
+.xhair-left,
+.xhair-right {
+  top: 0;
+  width: 11px;
+  height: 2px;
+}
+
+.xhair-left {
+  left: -11px;
+}
+
+.xhair-right {
+  left: 0;
+}
+
+.xhair-hitmarker {
+  position: absolute;
+  left: -11px;
+  top: -11px;
+  width: 22px;
+  height: 22px;
+}
+
+.xhair-hitmarker::before,
+.xhair-hitmarker::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 22px;
+  height: 2.5px;
+  background: #ff2a42;
+  box-shadow: 0 0 8px #ff2a42;
+}
+
+.xhair-hitmarker::before {
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+.xhair-hitmarker::after {
+  transform: translate(-50%, -50%) rotate(-45deg);
+}
+
+/* ==================== TOP IN-MATCH HUD ==================== */
 .arena-hud-top {
   position: absolute;
   top: 0;
@@ -43,7 +312,7 @@ dialog.arena-dialog::backdrop {
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 0.65rem;
+  gap: 0.6rem;
   padding: max(0.75rem, env(safe-area-inset-top)) 0.85rem 0;
   pointer-events: none;
 }
@@ -55,11 +324,11 @@ dialog.arena-dialog::backdrop {
 .arena-stat-cluster {
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
-  min-width: min(215px, 52vw);
-  padding: 0.6rem 0.85rem;
+  gap: 0.36rem;
+  min-width: min(230px, 54vw);
+  padding: 0.58rem 0.85rem;
   border-radius: var(--radius-md);
-  background: rgba(11, 10, 20, 0.78);
+  background: rgba(9, 10, 20, 0.78);
   border: 1px solid rgba(255, 255, 255, 0.14);
   backdrop-filter: blur(12px);
 }
@@ -68,10 +337,29 @@ dialog.arena-dialog::backdrop {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: 0.45rem;
   font-family: var(--font-mono);
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   color: var(--accent-cream);
+}
+
+.arena-stance-tag {
+  padding: 0.12rem 0.45rem;
+  border-radius: var(--radius-pill);
+  font-size: 0.64rem;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--accent-cream);
+}
+
+.arena-stance-tag.is-sprint {
+  background: rgba(255, 42, 66, 0.32);
+  color: #ffb8c0;
+}
+
+.arena-stance-tag.is-crouch {
+  background: rgba(44, 230, 255, 0.25);
+  color: var(--accent-cyan);
 }
 
 .arena-hp-track {
@@ -92,23 +380,23 @@ dialog.arena-dialog::backdrop {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 0.65rem;
   font-family: var(--font-mono);
-  font-size: 0.74rem;
+  font-size: 0.72rem;
   color: var(--text-secondary);
 }
 
 .arena-score-row strong {
-  color: var(--accent-cyan);
+  color: #ffd65c;
 }
 
 .arena-wave-pill {
-  padding: 0.5rem 0.95rem;
+  padding: 0.48rem 0.95rem;
   border-radius: var(--radius-pill);
-  background: rgba(11, 10, 20, 0.82);
+  background: rgba(9, 10, 20, 0.82);
   border: 1px solid var(--border-crimson);
   font-family: var(--font-mono);
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   font-weight: 700;
   color: var(--accent-cream);
   text-align: center;
@@ -119,7 +407,7 @@ dialog.arena-dialog::backdrop {
 .arena-top-actions {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.45rem;
 }
 
 .arena-icon-btn {
@@ -127,15 +415,15 @@ dialog.arena-dialog::backdrop {
   align-items: center;
   justify-content: center;
   gap: 0.4rem;
-  min-height: 44px;
-  min-width: 44px;
-  padding: 0.5rem 0.85rem;
+  min-height: 42px;
+  min-width: 42px;
+  padding: 0.45rem 0.82rem;
   border-radius: var(--radius-pill);
   border: 1px solid rgba(255, 255, 255, 0.18);
-  background: rgba(11, 10, 20, 0.82);
+  background: rgba(9, 10, 20, 0.84);
   color: var(--accent-cream);
   font-family: var(--font-mono);
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   font-weight: 600;
   cursor: pointer;
   backdrop-filter: blur(10px);
@@ -143,7 +431,7 @@ dialog.arena-dialog::backdrop {
 
 .arena-icon-btn:hover {
   border-color: var(--border-cyan);
-  background: rgba(25, 23, 40, 0.92);
+  background: rgba(24, 24, 42, 0.94);
 }
 
 .arena-icon-btn.is-exit {
@@ -151,19 +439,62 @@ dialog.arena-dialog::backdrop {
   color: #ff99a6;
 }
 
+.arena-cursor-btn.is-locked {
+  border-color: var(--border-cyan);
+  color: var(--accent-cyan);
+}
+
+/* Pickup Feed Toasts */
+.arena-toast-stack {
+  position: absolute;
+  left: 0.85rem;
+  top: 6.4rem;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  pointer-events: none;
+}
+
+.arena-toast {
+  padding: 0.38rem 0.78rem;
+  border-radius: var(--radius-pill);
+  background: rgba(10, 12, 22, 0.88);
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 700;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.arena-toast.is-medkit {
+  border-color: #35ff8d;
+  color: #7dffb6;
+}
+
+.arena-toast.is-cash {
+  border-color: var(--accent-cyan);
+  color: var(--accent-cyan);
+}
+
+.arena-toast.is-chest {
+  border-color: #ffd24d;
+  color: #ffe380;
+  box-shadow: 0 0 22px rgba(255, 210, 77, 0.35);
+}
+
 /* Boss Health Bar */
 .arena-boss-bar {
   position: absolute;
-  top: 4.9rem;
+  top: 4.65rem;
   left: 50%;
   transform: translateX(-50%);
   z-index: 10;
   width: min(460px, calc(100% - 1.5rem));
-  padding: 0.55rem 0.95rem;
+  padding: 0.52rem 0.9rem;
   border-radius: var(--radius-md);
-  background: rgba(16, 8, 22, 0.86);
+  background: rgba(16, 8, 22, 0.88);
   border: 1px solid var(--border-crimson);
-  box-shadow: 0 0 28px rgba(255, 42, 66, 0.35);
+  box-shadow: 0 0 28px rgba(255, 42, 66, 0.38);
   pointer-events: none;
 }
 
@@ -191,7 +522,7 @@ dialog.arena-dialog::backdrop {
   transition: width 0.12s ease-out;
 }
 
-/* Bottom Weapon Dock (Desktop + Collapsible Mobile Armory) */
+/* Bottom 2-Slot PUBG Weapon Dock */
 .arena-bottom-dock {
   position: absolute;
   left: 50%;
@@ -202,7 +533,7 @@ dialog.arena-dialog::backdrop {
   flex-direction: column;
   align-items: center;
   gap: 0.45rem;
-  width: min(860px, calc(100% - 1.5rem));
+  width: min(760px, calc(100% - 1.5rem));
   pointer-events: none;
 }
 
@@ -213,10 +544,10 @@ dialog.arena-dialog::backdrop {
 .arena-ammo-pill {
   display: inline-flex;
   align-items: center;
-  gap: 0.75rem;
-  padding: 0.45rem 1rem;
+  gap: 0.7rem;
+  padding: 0.42rem 0.95rem;
   border-radius: var(--radius-pill);
-  background: rgba(11, 10, 20, 0.84);
+  background: rgba(9, 10, 20, 0.85);
   border: 1px solid rgba(255, 255, 255, 0.14);
   font-family: var(--font-mono);
   font-size: 0.82rem;
@@ -229,102 +560,251 @@ dialog.arena-dialog::backdrop {
   font-weight: 700;
 }
 
-.arena-weapon-tray {
+.arena-two-slot-bar {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0.35rem;
-  padding: 0.45rem;
-  border-radius: var(--radius-md);
-  background: rgba(10, 9, 18, 0.82);
-  border: 1px solid rgba(255, 255, 255, 0.13);
-  backdrop-filter: blur(12px);
+  gap: 0.55rem;
 }
 
-.arena-weapon-group-tag {
-  align-self: center;
-  padding: 0 0.4rem;
+.arena-slot-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-width: 148px;
+  padding: 0.48rem 0.85rem;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(9, 10, 20, 0.82);
+  color: var(--text-secondary);
+  text-align: left;
+  cursor: pointer;
+  backdrop-filter: blur(12px);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.arena-slot-card small {
+  display: block;
   font-family: var(--font-mono);
-  font-size: 0.66rem;
-  text-transform: uppercase;
+  font-size: 0.62rem;
   letter-spacing: 0.08em;
   color: var(--text-muted);
 }
 
-.arena-weapon-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.32rem;
-  min-height: 36px;
-  padding: 0.32rem 0.65rem;
-  border-radius: var(--radius-pill);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--text-secondary);
+.arena-slot-card strong {
   font-family: var(--font-mono);
-  font-size: 0.74rem;
-  cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-}
-
-.arena-weapon-btn:hover {
-  border-color: var(--border-cyan);
+  font-size: 0.84rem;
   color: var(--accent-cream);
 }
 
-.arena-weapon-btn.is-active {
-  background: linear-gradient(135deg, var(--accent-crimson), #ff4e3b);
-  border-color: rgba(255, 255, 255, 0.38);
-  color: #ffffff;
+.arena-slot-num {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.09);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
   font-weight: 700;
+  color: var(--accent-cream);
+}
+
+.arena-slot-card.is-active {
+  border-color: var(--accent-crimson);
+  background: rgba(255, 42, 66, 0.24);
   box-shadow: var(--shadow-crimson);
 }
 
-.arena-weapon-btn.is-secondary.is-active {
-  background: linear-gradient(135deg, #1b9aaa, #2ce6ff);
-  color: #08070d;
+.arena-slot-card.is-secondary.is-active {
+  border-color: var(--accent-cyan);
+  background: rgba(44, 230, 255, 0.2);
   box-shadow: var(--shadow-cyan);
-}
-
-.arena-key-hint {
-  font-size: 0.66rem;
-  opacity: 0.72;
 }
 
 .arena-controls-hint {
   font-family: var(--font-mono);
   font-size: 0.7rem;
   color: var(--text-muted);
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+  text-align: center;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
 }
 
-/* Mobile Touch Controls (Virtual Joystick + Right Action Cluster) */
+/* ==================== SETTINGS MODAL ==================== */
+.arena-settings-backdrop {
+  z-index: 30;
+}
+
+.arena-settings-card {
+  width: min(560px, 100%);
+  max-height: 90dvh;
+  overflow-y: auto;
+  padding: 1.35rem;
+  border-radius: var(--radius-lg);
+  background: rgba(12, 13, 25, 0.96);
+  border: 1px solid var(--border-crimson);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.85), var(--shadow-crimson);
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.arena-settings-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.arena-settings-head h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.4rem;
+  color: var(--accent-cream);
+}
+
+.arena-settings-section {
+  padding: 0.9rem;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.arena-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.arena-slider-row label,
+.arena-settings-subhead {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--accent-cream);
+}
+
+.arena-slider-row label strong {
+  color: var(--accent-cyan);
+  margin-left: 0.4rem;
+}
+
+.arena-slider-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.arena-slider-row input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent-crimson);
+  cursor: pointer;
+}
+
+.arena-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 30px;
+  padding: 0.2rem 0.6rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--accent-cream);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.arena-chip-btn:hover {
+  border-color: var(--border-cyan);
+}
+
+.arena-keybind-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.45rem;
+}
+
+.arena-keybind-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.38rem 0.58rem;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.arena-key-btn {
+  min-width: 72px;
+  min-height: 30px;
+  padding: 0.2rem 0.55rem;
+  border-radius: 6px;
+  border: 1px solid rgba(44, 230, 255, 0.35);
+  background: rgba(44, 230, 255, 0.1);
+  color: var(--accent-cyan);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.arena-key-btn.is-listening {
+  border-color: var(--accent-crimson);
+  background: rgba(255, 42, 66, 0.25);
+  color: #ffffff;
+}
+
+.arena-settings-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.55rem;
+}
+
+.arena-exit-danger {
+  border-color: var(--border-crimson);
+  color: #ff9aa6;
+}
+
+/* ==================== MOBILE TOUCH HUD ==================== */
 .arena-mobile-controls {
   display: none;
 }
 
 @media (max-width: 860px), (pointer: coarse) {
-  .arena-controls-hint {
+  .arena-controls-hint,
+  .arena-cursor-btn,
+  .arena-mini-career {
     display: none;
+  }
+
+  .arena-lobby-shell {
+    background: linear-gradient(180deg, rgba(5, 6, 15, 0.78) 0%, rgba(5, 6, 15, 0.2) 38%, rgba(5, 6, 15, 0.92) 66%);
+  }
+
+  .arena-lobby-panel {
+    width: 100%;
+    max-height: 56dvh;
+    padding: 0.85rem;
   }
 
   .arena-bottom-dock {
-    top: auto;
-    bottom: 9.2rem;
+    bottom: 13.6rem;
     width: calc(100% - 1.5rem);
   }
 
+  .arena-slot-card {
+    min-width: 122px;
+    padding: 0.38rem 0.62rem;
+  }
+
   .arena-boss-bar {
-    top: 8.6rem;
-  }
-
-  .arena-weapon-tray {
-    display: none;
-  }
-
-  .arena-weapon-tray.is-open-mobile {
-    display: flex;
-    max-width: 100%;
+    top: 7.4rem;
   }
 
   .arena-mobile-controls {
@@ -337,10 +817,10 @@ dialog.arena-dialog::backdrop {
 
   .arena-joy-pad {
     position: absolute;
-    left: 1rem;
-    bottom: max(1.1rem, env(safe-area-inset-bottom));
-    width: 118px;
-    height: 118px;
+    left: 0.9rem;
+    bottom: max(1rem, env(safe-area-inset-bottom));
+    width: 114px;
+    height: 114px;
     border-radius: 50%;
     background: rgba(16, 15, 28, 0.56);
     border: 2px solid rgba(44, 230, 255, 0.35);
@@ -353,10 +833,10 @@ dialog.arena-dialog::backdrop {
     position: absolute;
     left: 50%;
     top: 50%;
-    width: 48px;
-    height: 48px;
-    margin-left: -24px;
-    margin-top: -24px;
+    width: 46px;
+    height: 46px;
+    margin-left: -23px;
+    margin-top: -23px;
     border-radius: 50%;
     background: radial-gradient(circle at 35% 35%, #2ce6ff, #0f5f7a);
     border: 2px solid rgba(255, 255, 255, 0.55);
@@ -366,49 +846,54 @@ dialog.arena-dialog::backdrop {
 
   .arena-touch-actions {
     position: absolute;
-    right: 1rem;
-    bottom: max(1.1rem, env(safe-area-inset-bottom));
+    right: 0.9rem;
+    bottom: max(1rem, env(safe-area-inset-bottom));
     display: grid;
     grid-template-columns: repeat(2, auto);
-    gap: 0.55rem;
+    gap: 0.45rem;
     align-items: end;
     pointer-events: auto;
   }
 
   .arena-fire-btn {
     grid-column: 2;
-    width: 82px;
-    height: 82px;
+    width: 80px;
+    height: 80px;
     border-radius: 50%;
-    border: 2px solid rgba(255, 255, 255, 0.4);
+    border: 2px solid rgba(255, 255, 255, 0.42);
     background: radial-gradient(circle at 35% 30%, #ff4e5f, #c8102e);
     color: #ffffff;
     font-family: var(--font-display);
     font-weight: 800;
     font-size: 0.9rem;
-    letter-spacing: 0.04em;
     box-shadow: 0 0 28px rgba(255, 42, 66, 0.55);
     touch-action: none;
     cursor: pointer;
   }
 
   .arena-mini-touch-btn {
-    min-height: 46px;
-    min-width: 68px;
-    padding: 0.45rem 0.7rem;
+    min-height: 42px;
+    min-width: 64px;
+    padding: 0.35rem 0.62rem;
     border-radius: var(--radius-pill);
     border: 1px solid rgba(255, 255, 255, 0.22);
-    background: rgba(14, 13, 26, 0.84);
+    background: rgba(14, 13, 26, 0.85);
     color: var(--accent-cream);
     font-family: var(--font-mono);
-    font-size: 0.72rem;
+    font-size: 0.7rem;
     font-weight: 700;
     touch-action: manipulation;
     cursor: pointer;
   }
+
+  .arena-mini-touch-btn.is-toggled {
+    border-color: var(--accent-cyan);
+    background: rgba(44, 230, 255, 0.25);
+    color: var(--accent-cyan);
+  }
 }
 
-/* Loading, Pause, Victory & Game Over Overlays */
+/* ==================== CENTER OVERLAYS (LOADING / VICTORY / GAMEOVER) ==================== */
 .arena-center-overlay {
   position: absolute;
   inset: 0;
@@ -417,17 +902,17 @@ dialog.arena-dialog::backdrop {
   align-items: center;
   justify-content: center;
   padding: 1.25rem;
-  background: rgba(7, 6, 13, 0.72);
+  background: rgba(5, 6, 14, 0.76);
   backdrop-filter: blur(8px);
 }
 
 .arena-modal-card {
-  width: min(440px, 100%);
+  width: min(460px, 100%);
   padding: 1.75rem;
   border-radius: var(--radius-lg);
-  background: rgba(16, 14, 26, 0.94);
+  background: rgba(14, 15, 28, 0.95);
   border: 1px solid var(--border-crimson);
-  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.8), var(--shadow-crimson);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.82), var(--shadow-crimson);
   text-align: center;
 }
 

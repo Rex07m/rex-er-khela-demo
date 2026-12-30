@@ -1,14 +1,15 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import type { MovementGait } from "./AudioManager";
 import type { WeaponDef, WeaponId } from "./weaponsData";
 import { WEAPON_BY_ID } from "./weaponsData";
 
-export type HeroAnimState = "idle" | "run" | "shoot" | "reload" | "hit" | "death" | "dance";
+export type HeroAnimState = "idle" | "walk" | "run" | "crouch" | "shoot" | "reload" | "hit" | "death" | "dance";
 
 export class HeroController {
   readonly root = new THREE.Group();
-  readonly pos = new THREE.Vector3(0, 0, 6);
-  yaw = Math.PI; // Facing into arena (-Z)
+  readonly pos = new THREE.Vector3(0, 0, 8);
+  yaw = Math.PI;
 
   private modelRoot: THREE.Object3D | null = null;
   private mixer: THREE.AnimationMixer | null = null;
@@ -27,6 +28,7 @@ export class HeroController {
   private meleeSwingTimer = 0;
   private recoilKick = 0;
   private hitFlashTimer = 0;
+  private crouchWalkBob = 0;
   private readonly heroMaterials: THREE.MeshStandardMaterial[] = [];
 
   private readonly loader = new GLTFLoader();
@@ -48,7 +50,7 @@ export class HeroController {
     scene.add(this.weaponContainer);
   }
 
-  async load(onProgress?: (pct: number) => void, isLowQuality = false): Promise<void> {
+  async load(onProgress?: (pct: number) => void, isLowQuality = false, initialWeapon: WeaponId = "assault_m4"): Promise<void> {
     const gltf = await new Promise<Awaited<ReturnType<GLTFLoader["loadAsync"]>>>((resolve, reject) => {
       this.loader.load(
         "/models/hero.glb",
@@ -91,7 +93,7 @@ export class HeroController {
     }
 
     this.playState("idle", true);
-    await this.equipWeapon("assault_m4");
+    await this.equipWeapon(initialWeapon);
   }
 
   async equipWeapon(id: WeaponId): Promise<void> {
@@ -109,7 +111,6 @@ export class HeroController {
         }
       });
 
-      // Add a crisp glowing orb accent on the Sun Cleric Staff tip
       if (id === "cleric_staff") {
         const orb = new THREE.Mesh(
           new THREE.SphereGeometry(0.11, 10, 10),
@@ -118,12 +119,10 @@ export class HeroController {
         orb.position.set(0, 0.72, 0);
         obj.add(orb);
       }
-
       this.weaponCache.set(id, obj);
     }
 
-    if (this.activeWeaponId !== id) return; // Switched again during async load
-
+    if (this.activeWeaponId !== id) return;
     if (this.activeWeaponObj) {
       this.weaponContainer.remove(this.activeWeaponObj);
     }
@@ -142,6 +141,7 @@ export class HeroController {
 
     next.enabled = true;
     next.reset();
+    next.timeScale = 1.0;
 
     if (state === "death") {
       next.setLoop(THREE.LoopOnce, 1);
@@ -161,14 +161,16 @@ export class HeroController {
     this.currentState = state;
   }
 
-  triggerShoot(def: WeaponDef): void {
+  triggerShoot(def: WeaponDef, isCrouching: boolean): void {
     if (this.currentState === "death") return;
     this.recoilKick = def.fireStyle === "sniper" || def.fireStyle === "shotgun" ? 0.11 : 0.055;
     if (def.fireStyle === "melee") {
       this.meleeSwingTimer = 0.28;
     }
-    this.actionLockTimer = Math.max(this.actionLockTimer, 0.22);
-    this.playState("shoot", true);
+    if (!isCrouching) {
+      this.actionLockTimer = Math.max(this.actionLockTimer, 0.22);
+      this.playState("shoot", true);
+    }
   }
 
   triggerReload(duration: number): void {
@@ -180,8 +182,8 @@ export class HeroController {
   triggerHit(): void {
     if (this.currentState === "death") return;
     this.hitFlashTimer = 0.16;
-    if (this.actionLockTimer <= 0) {
-      this.actionLockTimer = 0.25;
+    if (this.actionLockTimer <= 0 && this.currentState !== "crouch") {
+      this.actionLockTimer = 0.22;
       this.playState("hit", true);
     }
   }
@@ -197,15 +199,16 @@ export class HeroController {
     this.playState("dance", true);
   }
 
-  reset(spawnX = 0, spawnZ = 6): void {
-    this.pos.set(spawnX, 0, spawnZ);
-    this.yaw = Math.PI;
+  reset(spawnX: number, spawnY: number, spawnZ: number, faceYaw = Math.PI): void {
+    this.pos.set(spawnX, spawnY, spawnZ);
+    this.yaw = faceYaw;
     this.root.position.copy(this.pos);
     this.root.rotation.y = this.yaw;
     this.actionLockTimer = 0;
     this.meleeSwingTimer = 0;
     this.recoilKick = 0;
     this.hitFlashTimer = 0;
+    this.crouchWalkBob = 0;
     this.weaponContainer.visible = true;
     this.setEmissiveHex(0x000000, 0);
     this.currentState = "idle";
@@ -219,8 +222,22 @@ export class HeroController {
     }
   }
 
-  update(dt: number, isMoving: boolean, isDead: boolean, isVictory: boolean): void {
-    this.root.position.copy(this.pos);
+  update(
+    dt: number,
+    gait: MovementGait,
+    isCrouching: boolean,
+    isDead: boolean,
+    isVictory: boolean,
+    aimDirWorld?: THREE.Vector3,
+  ): void {
+    if (isCrouching && gait === "crouch") {
+      this.crouchWalkBob += dt * 7.5;
+    } else {
+      this.crouchWalkBob = 0;
+    }
+
+    const bobY = isCrouching && gait === "crouch" ? Math.abs(Math.sin(this.crouchWalkBob)) * 0.045 : 0;
+    this.root.position.set(this.pos.x, this.pos.y + bobY, this.pos.z);
     this.root.rotation.y = this.yaw;
 
     if (this.hitFlashTimer > 0) {
@@ -239,8 +256,14 @@ export class HeroController {
     if (!isDead && !isVictory) {
       if (this.actionLockTimer > 0) {
         this.actionLockTimer -= dt;
+      } else if (isCrouching) {
+        this.playState("crouch");
+      } else if (gait === "run") {
+        this.playState("run");
+      } else if (gait === "walk") {
+        this.playState("walk");
       } else {
-        this.playState(isMoving ? "run" : "idle");
+        this.playState("idle");
       }
     }
 
@@ -249,10 +272,10 @@ export class HeroController {
     }
 
     this.root.updateMatrixWorld(true);
-    this.updateWeaponPlacement();
+    this.updateWeaponPlacement(aimDirWorld);
   }
 
-  private updateWeaponPlacement(): void {
+  private updateWeaponPlacement(aimDirWorld?: THREE.Vector3): void {
     if (!this.activeWeaponObj || !this.rightHandBone || !this.weaponContainer.visible) return;
     const def = WEAPON_BY_ID[this.activeWeaponId];
 
@@ -263,20 +286,21 @@ export class HeroController {
       this.tmpLh.copy(this.tmpRh).add(new THREE.Vector3(Math.sin(this.yaw) * 0.35, 0, Math.cos(this.yaw) * 0.35));
     }
 
-    // Character forward vector in XZ
     const fwdX = Math.sin(this.yaw);
     const fwdZ = Math.cos(this.yaw);
 
     if (def.handMode === "two_hand_rifle" && this.leftHandBone) {
-      // Lock grip into RightHand palm and align barrel cleanly through LeftHand palm!
       this.tmpAim.subVectors(this.tmpLh, this.tmpRh);
       if (this.tmpAim.lengthSq() < 0.01) {
         this.tmpAim.set(fwdX, 0, fwdZ);
       } else {
         this.tmpAim.normalize();
       }
-      // Subtle blend toward pure forward aim so shots visually match reticle
-      this.tmpAim.lerp(new THREE.Vector3(fwdX, 0, fwdZ), 0.25).normalize();
+      if (aimDirWorld) {
+        this.tmpAim.lerp(aimDirWorld, 0.35).normalize();
+      } else {
+        this.tmpAim.lerp(new THREE.Vector3(fwdX, 0, fwdZ), 0.25).normalize();
+      }
 
       this.tmpSide.crossVectors(this.worldUp, this.tmpAim).normalize();
       this.tmpUp.crossVectors(this.tmpAim, this.tmpSide).normalize();
@@ -287,7 +311,11 @@ export class HeroController {
       this.weaponContainer.position.y -= 0.03;
       this.weaponContainer.quaternion.setFromRotationMatrix(this.tmpMat);
     } else if (def.handMode === "right_pistol") {
-      this.tmpAim.set(fwdX, 0, fwdZ).normalize();
+      if (aimDirWorld) {
+        this.tmpAim.copy(aimDirWorld).normalize();
+      } else {
+        this.tmpAim.set(fwdX, 0, fwdZ).normalize();
+      }
       this.tmpSide.crossVectors(this.worldUp, this.tmpAim).normalize();
       this.tmpUp.crossVectors(this.tmpAim, this.tmpSide).normalize();
       this.tmpMat.makeBasis(this.tmpSide, this.tmpUp, this.tmpAim);
@@ -297,8 +325,7 @@ export class HeroController {
       this.weaponContainer.position.y += 0.02;
       this.weaponContainer.quaternion.setFromRotationMatrix(this.tmpMat);
     } else if (def.handMode === "left_bow" && this.leftHandBone) {
-      // Hold Ranger Bow vertically in LeftHand facing forward!
-      this.tmpAim.set(fwdX, 0, fwdZ).normalize();
+      this.tmpAim.set(fwdX, aimDirWorld ? aimDirWorld.y * 0.45 : 0, fwdZ).normalize();
       this.tmpSide.crossVectors(this.worldUp, this.tmpAim).normalize();
       this.tmpUp.crossVectors(this.tmpAim, this.tmpSide).normalize();
       this.tmpMat.makeBasis(this.tmpSide, this.tmpUp, this.tmpAim);
@@ -307,7 +334,6 @@ export class HeroController {
       this.weaponContainer.position.addScaledVector(this.tmpAim, 0.06);
       this.weaponContainer.quaternion.setFromRotationMatrix(this.tmpMat);
     } else if (def.handMode === "right_melee") {
-      // Claymore held ready in RightHand; sweeps dynamically forward during melee strike!
       const swingProg = this.meleeSwingTimer > 0 ? 1 - this.meleeSwingTimer / 0.28 : 0;
       const swingYawOffset = this.meleeSwingTimer > 0 ? -1.1 + swingProg * 2.3 : -0.35;
       const swingPitch = this.meleeSwingTimer > 0 ? 1.15 : 0.45;
@@ -317,7 +343,6 @@ export class HeroController {
       this.weaponContainer.position.z += fwdZ * 0.08;
       this.weaponContainer.rotation.set(swingPitch, this.yaw + swingYawOffset, 0.22, "YXZ");
     } else {
-      // Sun Cleric Staff held upright slightly tilted forward
       const castTilt = this.recoilKick > 0 ? 0.55 : 0.22;
       this.weaponContainer.position.copy(this.tmpRh);
       this.weaponContainer.position.x += fwdX * 0.09;
@@ -326,19 +351,17 @@ export class HeroController {
     }
   }
 
-  getMuzzleWorldPos(out: THREE.Vector3): THREE.Vector3 {
+  getMuzzleWorldPos(out: THREE.Vector3, isCrouching = false): THREE.Vector3 {
     const def = WEAPON_BY_ID[this.activeWeaponId];
     if (this.activeWeaponObj && this.weaponContainer.visible) {
       this.weaponContainer.updateMatrixWorld(true);
       out.set(def.muzzleOffset[0], def.muzzleOffset[1], def.muzzleOffset[2]);
       out.applyMatrix4(this.weaponContainer.matrixWorld);
-      // Keep shot height comfortably aligned with enemy chest plane (~1.15m)
-      out.y = Math.max(0.85, Math.min(1.55, out.y));
       return out;
     }
     return out.set(
       this.pos.x + Math.sin(this.yaw) * 0.7,
-      1.25,
+      this.pos.y + (isCrouching ? 0.88 : 1.32),
       this.pos.z + Math.cos(this.yaw) * 0.7,
     );
   }

@@ -1,7 +1,22 @@
-import { Crosshair, Pause, Play, RefreshCw, RotateCcw, Shield, Swords, Trophy, Volume2, VolumeX, X } from "lucide-react";
+import {
+  Coins,
+  Crosshair,
+  Eye,
+  EyeOff,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  Settings,
+  Shield,
+  Swords,
+  Trophy,
+  X,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import "../styles/game-ui.css";
 import { ArenaEngine, type ArenaHudSnapshot } from "./ArenaEngine";
+import { SettingsModal } from "./SettingsModal";
+import { DEFAULT_PROFILE, DEFAULT_SETTINGS, formatKeyCode } from "./settingsStore";
 import { PRIMARY_WEAPONS, SECONDARY_WEAPONS, WEAPON_BY_ID, type WeaponId } from "./weaponsData";
 
 interface GameOverlayProps {
@@ -15,13 +30,16 @@ interface GameOverlayProps {
 const INITIAL_HUD: ArenaHudSnapshot = {
   phase: "loading",
   loadProgress: 0,
-  loadStatus: "Initializing Creator Arena...",
+  loadStatus: "Initializing Moon Crater Arena...",
   hp: 100,
   maxHp: 100,
   score: 0,
   kills: 0,
+  matchCash: 0,
+  lobbyProfile: DEFAULT_PROFILE,
+  settings: DEFAULT_SETTINGS,
   wave: 1,
-  waveBanner: "WAVE 1 · SPEC-OPS AMBUSH",
+  waveBanner: "MOON CRATER ARENA",
   enemiesLeft: 0,
   activeWeaponId: "assault_m4",
   activeSlot: "primary",
@@ -30,7 +48,12 @@ const INITIAL_HUD: ArenaHudSnapshot = {
   ammo: 30,
   magSize: 30,
   reloading: false,
-  muted: false,
+  stance: "stand",
+  adsActive: false,
+  cursorLocked: false,
+  crosshairSpread: 11,
+  hitmarkerActive: false,
+  toasts: [],
   boss: { active: false, name: "", hp: 0, maxHp: 1 },
   endlessMode: false,
 };
@@ -47,7 +70,8 @@ export default function GameOverlay({
   const engineRef = useRef<ArenaEngine | null>(null);
 
   const [hud, setHud] = useState<ArenaHudSnapshot>(INITIAL_HUD);
-  const [mobileArmoryOpen, setMobileArmoryOpen] = useState(false);
+  const [lobbySettingsOpen, setLobbySettingsOpen] = useState(false);
+  const [mobileSprintOn, setMobileSprintOn] = useState(false);
 
   // Mobile virtual joystick visual knob state
   const joyPadRef = useRef<HTMLDivElement | null>(null);
@@ -74,9 +98,8 @@ export default function GameOverlay({
     };
   }, [prefersReducedMotion, webglSupported]);
 
-  function handleSelectWeapon(id: WeaponId) {
-    void engineRef.current?.selectWeapon(id);
-    setMobileArmoryOpen(false);
+  function handleLobbyWeaponPick(id: WeaponId) {
+    void engineRef.current?.chooseLobbyWeapon(id);
   }
 
   function updateJoystickFromPointer(clientX: number, clientY: number) {
@@ -104,245 +127,395 @@ export default function GameOverlay({
   }
 
   const activeWeapon = WEAPON_BY_ID[hud.activeWeaponId];
+  const primaryDef = WEAPON_BY_ID[hud.primaryWeaponId];
+  const secondaryDef = WEAPON_BY_ID[hud.secondaryWeaponId];
   const hpPct = Math.max(0, Math.min(100, Math.round((hud.hp / Math.max(hud.maxHp, 1)) * 100)));
   const bossPct = Math.max(0, Math.min(100, Math.round((hud.boss.hp / Math.max(hud.boss.maxHp, 1)) * 100)));
+  const kb = hud.settings.keybinds;
+
+  const settingsModalVisible = hud.phase === "paused" || (hud.phase === "lobby" && lobbySettingsOpen);
 
   return (
     <dialog
       ref={dialogRef}
       className="arena-dialog"
-      aria-label="Creator Arena 3D Third-Person Shooter"
+      aria-label="Creator Arena PUBG-Style 3D Third-Person Shooter"
       onCancel={(e) => {
         e.preventDefault();
-        onExit();
+        if (hud.phase === "playing") {
+          engineRef.current?.togglePause();
+        } else if (hud.phase === "paused") {
+          engineRef.current?.togglePause();
+        } else if (lobbySettingsOpen) {
+          setLobbySettingsOpen(false);
+        } else {
+          onExit();
+        }
       }}
     >
       <div className="arena-root">
         {/* Dedicated imperative WebGL host (strictly isolated from React children!) */}
         <div className="arena-canvas-host" ref={hostRef} />
 
-        {/* Top HUD */}
-        <div className="arena-hud-top">
-          <div className="arena-stat-cluster">
-            <div className="arena-hp-row">
-              <span>
-                <Shield size={13} style={{ display: "inline", verticalAlign: "-2px", marginRight: "4px" }} />
-                REX HP
-              </span>
-              <strong>
-                {hud.hp}/{hud.maxHp}
-              </strong>
-            </div>
-            <div className="arena-hp-track" role="progressbar" aria-valuenow={hpPct} aria-valuemin={0} aria-valuemax={100}>
-              <div className="arena-hp-fill" style={{ width: `${hpPct}%` }} />
-            </div>
-            <div className="arena-score-row">
-              <span>
-                SCORE <strong>{hud.score.toLocaleString()}</strong>
-              </span>
-              <span>
-                KILLS <strong>{hud.kills}</strong>
-              </span>
-              <span>
-                LEFT <strong>{hud.enemiesLeft}</strong>
-              </span>
-            </div>
+        {/* ==================== SEPARATE 3D LOBBY SCREEN ==================== */}
+        {hud.phase === "lobby" ? (
+          <div className="arena-lobby-shell">
+            <header className="arena-lobby-top">
+              <div className="arena-lobby-brand">
+                <span className="eyebrow">Moon Crater Arena · 3rd-Person Shooter</span>
+                <h1>REX ER KHELA · LOBBY</h1>
+              </div>
+
+              <div className="arena-lobby-bank-row">
+                <div className="arena-cash-badge" aria-label="Stored Lobby Cash">
+                  <Coins size={18} aria-hidden="true" />
+                  <div>
+                    <span className="arena-cash-label">LOBBY CASH</span>
+                    <strong>${hud.lobbyProfile.cash.toLocaleString()}</strong>
+                  </div>
+                </div>
+
+                <div className="arena-mini-career">
+                  <span>KILLS <strong>{hud.lobbyProfile.totalKills}</strong></span>
+                  <span>BOSSES <strong>{hud.lobbyProfile.bossesDefeated}</strong></span>
+                  <span>BEST WAVE <strong>{hud.lobbyProfile.bestWave}</strong></span>
+                </div>
+
+                <button
+                  type="button"
+                  className="arena-icon-btn"
+                  onClick={() => setLobbySettingsOpen(true)}
+                  aria-label="Open settings"
+                >
+                  <Settings size={16} />
+                  <span>Settings</span>
+                </button>
+
+                <button type="button" className="arena-icon-btn is-exit" onClick={onExit} aria-label="Exit to Media Kit">
+                  <X size={16} />
+                  <span>Exit</span>
+                </button>
+              </div>
+            </header>
+
+            <aside className="arena-lobby-panel">
+              <div className="arena-loadout-summary">
+                <span>CHOOSE YOUR LOADOUT (1 PRIMARY + 1 SECONDARY)</span>
+                <p>
+                  Equipped: <strong>{primaryDef.name}</strong> + <strong>{secondaryDef.name}</strong>
+                </p>
+              </div>
+
+              <div className="arena-loadout-section">
+                <h3>Primary Weapon (Slot {formatKeyCode(kb.primarySlot)})</h3>
+                <div className="arena-loadout-grid" role="radiogroup" aria-label="Choose Primary Weapon">
+                  {PRIMARY_WEAPONS.map((w) => {
+                    const selected = hud.primaryWeaponId === w.id;
+                    return (
+                      <button
+                        key={w.id}
+                        type="button"
+                        className={`arena-loadout-card${selected ? " is-selected" : ""}`}
+                        aria-pressed={selected}
+                        onClick={() => handleLobbyWeaponPick(w.id)}
+                      >
+                        <strong>{w.name}</strong>
+                        <span>
+                          DMG {w.damage}{w.pellets > 1 ? `×${w.pellets}` : ""} · MAG {w.magSize}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="arena-loadout-section">
+                <h3>Secondary Weapon (Slot {formatKeyCode(kb.secondarySlot)})</h3>
+                <div className="arena-loadout-grid" role="radiogroup" aria-label="Choose Secondary Weapon">
+                  {SECONDARY_WEAPONS.map((w) => {
+                    const selected = hud.secondaryWeaponId === w.id;
+                    return (
+                      <button
+                        key={w.id}
+                        type="button"
+                        className={`arena-loadout-card is-secondary${selected ? " is-selected" : ""}`}
+                        aria-pressed={selected}
+                        onClick={() => handleLobbyWeaponPick(w.id)}
+                      >
+                        <strong>{w.name}</strong>
+                        <span>
+                          DMG {w.damage} · {w.magSize > 0 ? `MAG ${w.magSize}` : "∞ AMMO"}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="arena-lobby-deploy-row">
+                <button
+                  type="button"
+                  className="btn btn-play arena-deploy-btn"
+                  onClick={() => engineRef.current?.startMatch()}
+                >
+                  <Play size={18} />
+                  DEPLOY TO MOON ARENA
+                </button>
+              </div>
+            </aside>
           </div>
+        ) : null}
 
-          <div className="arena-wave-pill" aria-live="polite">
-            {hud.waveBanner}
-          </div>
+        {/* ==================== IN-MATCH PUBG 3RD-PERSON HUD ==================== */}
+        {hud.phase === "playing" ? (
+          <>
+            {/* Center Dynamic PUBG Crosshair & Hitmarker */}
+            <div className="arena-crosshair" aria-hidden="true">
+              <span
+                className="xhair-tick xhair-top"
+                style={{ transform: `translate(-50%, -${hud.crosshairSpread}px)` }}
+              />
+              <span
+                className="xhair-tick xhair-bottom"
+                style={{ transform: `translate(-50%, ${hud.crosshairSpread}px)` }}
+              />
+              <span
+                className="xhair-tick xhair-left"
+                style={{ transform: `translate(-${hud.crosshairSpread}px, -50%)` }}
+              />
+              <span
+                className="xhair-tick xhair-right"
+                style={{ transform: `translate(${hud.crosshairSpread}px, -50%)` }}
+              />
+              <span className="xhair-dot" />
+              {hud.hitmarkerActive ? (
+                <span className="xhair-hitmarker" />
+              ) : null}
+            </div>
 
-          <div className="arena-top-actions">
-            <button
-              type="button"
-              className="arena-icon-btn"
-              onClick={() => engineRef.current?.toggleMute()}
-              aria-label={hud.muted ? "Unmute sound effects" : "Mute sound effects"}
-              aria-pressed={hud.muted}
-            >
-              {hud.muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
-            </button>
+            {/* Top HUD Bar */}
+            <div className="arena-hud-top">
+              <div className="arena-stat-cluster">
+                <div className="arena-hp-row">
+                  <span>
+                    <Shield size={13} style={{ display: "inline", verticalAlign: "-2px", marginRight: "4px" }} />
+                    REX HP
+                  </span>
+                  <span className={`arena-stance-tag is-${hud.stance}`}>{hud.stance.toUpperCase()}</span>
+                  <strong>
+                    {hud.hp}/{hud.maxHp}
+                  </strong>
+                </div>
+                <div className="arena-hp-track" role="progressbar" aria-valuenow={hpPct} aria-valuemin={0} aria-valuemax={100}>
+                  <div className="arena-hp-fill" style={{ width: `${hpPct}%` }} />
+                </div>
+                <div className="arena-score-row">
+                  <span>
+                    CASH <strong>${hud.lobbyProfile.cash.toLocaleString()}</strong>
+                  </span>
+                  <span>
+                    KILLS <strong>{hud.kills}</strong>
+                  </span>
+                  <span>
+                    LEFT <strong>{hud.enemiesLeft}</strong>
+                  </span>
+                </div>
+              </div>
 
-            {hud.phase === "playing" || hud.phase === "paused" ? (
-              <button
-                type="button"
-                className="arena-icon-btn"
-                onClick={() => engineRef.current?.togglePause()}
-                aria-label={hud.phase === "paused" ? "Resume game" : "Pause game"}
-              >
-                {hud.phase === "paused" ? <Play size={16} /> : <Pause size={16} />}
-                <span>{hud.phase === "paused" ? "Resume" : "Pause"}</span>
-              </button>
+              <div className="arena-wave-pill" aria-live="polite">
+                {hud.waveBanner}
+              </div>
+
+              <div className="arena-top-actions">
+                <button
+                  type="button"
+                  className={`arena-icon-btn arena-cursor-btn${hud.cursorLocked ? " is-locked" : ""}`}
+                  onClick={() => engineRef.current?.toggleCursorLock()}
+                  aria-label="Toggle hidden mouse cursor"
+                >
+                  {hud.cursorLocked ? <EyeOff size={15} /> : <Eye size={15} />}
+                  <span>
+                    {hud.cursorLocked
+                      ? `Cursor Hidden (${formatKeyCode(kb.toggleCursor)})`
+                      : `Hide Cursor (${formatKeyCode(kb.toggleCursor)})`}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  className="arena-icon-btn"
+                  onClick={() => engineRef.current?.togglePause()}
+                  aria-label="Open settings and pause"
+                >
+                  <Settings size={16} />
+                  <span>Settings</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Pickup Feed Toasts (Medkit / Cash / Treasure Chest) */}
+            {hud.toasts.length > 0 ? (
+              <div className="arena-toast-stack" aria-live="polite">
+                {hud.toasts.map((t) => (
+                  <div key={t.id} className={`arena-toast is-${t.kind}`}>
+                    {t.label}
+                  </div>
+                ))}
+              </div>
             ) : null}
 
-            <button type="button" className="arena-icon-btn is-exit" onClick={onExit} aria-label="Exit Creator Arena">
-              <X size={16} />
-              <span>Exit</span>
-            </button>
-          </div>
-        </div>
+            {/* Boss Health Bar */}
+            {hud.boss.active ? (
+              <div className="arena-boss-bar" role="status" aria-label={`Boss health: ${hud.boss.name}`}>
+                <div className="arena-boss-head">
+                  <span>☠ {hud.boss.name}</span>
+                  <span>
+                    {hud.boss.hp} / {hud.boss.maxHp}
+                  </span>
+                </div>
+                <div className="arena-boss-track">
+                  <div className="arena-boss-fill" style={{ width: `${bossPct}%` }} />
+                </div>
+              </div>
+            ) : null}
 
-        {/* Boss Health Bar */}
-        {hud.boss.active && hud.phase === "playing" ? (
-          <div className="arena-boss-bar" role="status" aria-label={`Boss health: ${hud.boss.name}`}>
-            <div className="arena-boss-head">
-              <span>☠ {hud.boss.name}</span>
-              <span>
-                {hud.boss.hp} / {hud.boss.maxHp}
-              </span>
-            </div>
-            <div className="arena-boss-track">
-              <div className="arena-boss-fill" style={{ width: `${bossPct}%` }} />
-            </div>
-          </div>
-        ) : null}
+            {/* Strict 2-Slot PUBG Weapon Dock (ONLY Chosen Primary + Secondary!) */}
+            <div className="arena-bottom-dock">
+              <div className="arena-ammo-pill">
+                <Crosshair size={14} aria-hidden="true" />
+                <span>{activeWeapon.name}</span>
+                <span className="arena-ammo-count">
+                  {hud.reloading
+                    ? "RELOADING..."
+                    : hud.magSize > 0
+                      ? `${hud.ammo} / ${hud.magSize}`
+                      : "∞"}
+                </span>
+              </div>
 
-        {/* Active Weapon Status & 9-Weapon Loadout Tray */}
-        {hud.phase === "playing" ? (
-          <div className="arena-bottom-dock">
-            <div className="arena-ammo-pill">
-              <Crosshair size={14} aria-hidden="true" />
-              <span>{activeWeapon.name}</span>
-              <span className="arena-ammo-count">
-                {hud.reloading
-                  ? "RELOADING..."
-                  : hud.magSize > 0
-                    ? `${hud.ammo} / ${hud.magSize}`
-                    : "∞"}
-              </span>
-              <button
-                type="button"
-                className="arena-weapon-btn"
-                style={{ minHeight: "28px", padding: "0.18rem 0.55rem" }}
-                onClick={() => engineRef.current?.swapPrimarySecondary()}
-              >
-                Swap (Q)
-              </button>
-            </div>
+              <div className="arena-two-slot-bar" role="group" aria-label="Equipped Match Weapons">
+                <button
+                  type="button"
+                  className={`arena-slot-card${hud.activeSlot === "primary" ? " is-active" : ""}`}
+                  aria-pressed={hud.activeSlot === "primary"}
+                  onClick={() => engineRef.current?.equipMatchSlot("primary")}
+                >
+                  <span className="arena-slot-num">{formatKeyCode(kb.primarySlot)}</span>
+                  <div>
+                    <small>PRIMARY</small>
+                    <strong>{primaryDef.shortName}</strong>
+                  </div>
+                </button>
 
-            <div
-              className={`arena-weapon-tray${mobileArmoryOpen ? " is-open-mobile" : ""}`}
-              role="group"
-              aria-label="Primary and Secondary Weapons"
-            >
-              <span className="arena-weapon-group-tag">Primary</span>
-              {PRIMARY_WEAPONS.map((w) => {
-                const isActive = hud.activeWeaponId === w.id;
-                return (
-                  <button
-                    key={w.id}
-                    type="button"
-                    className={`arena-weapon-btn${isActive ? " is-active" : ""}`}
-                    aria-pressed={isActive}
-                    onClick={() => handleSelectWeapon(w.id)}
-                  >
-                    <span className="arena-key-hint">{w.keyHint}</span>
-                    <span>{w.shortName}</span>
-                  </button>
-                );
-              })}
+                <button
+                  type="button"
+                  className={`arena-slot-card is-secondary${hud.activeSlot === "secondary" ? " is-active" : ""}`}
+                  aria-pressed={hud.activeSlot === "secondary"}
+                  onClick={() => engineRef.current?.equipMatchSlot("secondary")}
+                >
+                  <span className="arena-slot-num">{formatKeyCode(kb.secondarySlot)}</span>
+                  <div>
+                    <small>SECONDARY</small>
+                    <strong>{secondaryDef.shortName}</strong>
+                  </div>
+                </button>
+              </div>
 
-              <span className="arena-weapon-group-tag">Secondary</span>
-              {SECONDARY_WEAPONS.map((w) => {
-                const isActive = hud.activeWeaponId === w.id;
-                return (
-                  <button
-                    key={w.id}
-                    type="button"
-                    className={`arena-weapon-btn is-secondary${isActive ? " is-active" : ""}`}
-                    aria-pressed={isActive}
-                    onClick={() => handleSelectWeapon(w.id)}
-                  >
-                    <span className="arena-key-hint">{w.keyHint}</span>
-                    <span>{w.shortName}</span>
-                  </button>
-                );
-              })}
+              <div className="arena-controls-hint">
+                {formatKeyCode(kb.forward)}/{formatKeyCode(kb.left)}/{formatKeyCode(kb.backward)}/{formatKeyCode(kb.right)} Walk ·{" "}
+                {formatKeyCode(kb.sprint)} Run · {formatKeyCode(kb.crouch)} Crouch · Mouse Look + LMB Shoot + RMB Aim ·{" "}
+                {formatKeyCode(kb.toggleCursor)} Hide Cursor · {formatKeyCode(kb.swapWeapon)} Swap · {formatKeyCode(kb.reload)} Reload ·{" "}
+                {formatKeyCode(kb.pause)} Settings
+              </div>
             </div>
 
-            <div className="arena-controls-hint">
-              WASD Move · Mouse Aim &amp; Shoot (or Space) · 1–5 Primary · 6–9 Secondary · Q Swap · R Reload · M Mute · P Pause
-            </div>
-          </div>
-        ) : null}
-
-        {/* Mobile Virtual Joystick & Touch Combat Buttons */}
-        {hud.phase === "playing" ? (
-          <div className="arena-mobile-controls">
-            <div
-              ref={joyPadRef}
-              className="arena-joy-pad"
-              aria-label="Move virtual joystick"
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                joyTouchIdRef.current = e.pointerId;
-                e.currentTarget.setPointerCapture(e.pointerId);
-                updateJoystickFromPointer(e.clientX, e.clientY);
-              }}
-              onPointerMove={(e) => {
-                if (joyTouchIdRef.current !== e.pointerId) return;
-                e.stopPropagation();
-                updateJoystickFromPointer(e.clientX, e.clientY);
-              }}
-              onPointerUp={(e) => {
-                if (joyTouchIdRef.current === e.pointerId) resetJoystick();
-              }}
-              onPointerCancel={resetJoystick}
-            >
+            {/* Mobile Virtual Joystick & PUBG Touch Controls */}
+            <div className="arena-mobile-controls">
               <div
-                className="arena-joy-knob"
-                style={{ transform: `translate(${knobOffset.x}px, ${knobOffset.y}px)` }}
-              />
-            </div>
-
-            <div className="arena-touch-actions">
-              <button
-                type="button"
-                className="arena-mini-touch-btn"
-                onClick={() => setMobileArmoryOpen((v) => !v)}
-                aria-expanded={mobileArmoryOpen}
-              >
-                <Swords size={13} style={{ display: "inline", verticalAlign: "-2px", marginRight: "4px" }} />
-                Armory
-              </button>
-              <button
-                type="button"
-                className="arena-mini-touch-btn"
-                onClick={() => engineRef.current?.swapPrimarySecondary()}
-              >
-                Swap
-              </button>
-              <button
-                type="button"
-                className="arena-mini-touch-btn"
-                onClick={() => engineRef.current?.startReload()}
-              >
-                Reload
-              </button>
-              <button
-                type="button"
-                className="arena-fire-btn"
+                ref={joyPadRef}
+                className="arena-joy-pad"
+                aria-label="Move virtual joystick"
                 onPointerDown={(e) => {
                   e.stopPropagation();
+                  joyTouchIdRef.current = e.pointerId;
                   e.currentTarget.setPointerCapture(e.pointerId);
-                  engineRef.current?.setMobileFiring(true);
+                  updateJoystickFromPointer(e.clientX, e.clientY);
                 }}
-                onPointerUp={() => engineRef.current?.setMobileFiring(false)}
-                onPointerCancel={() => engineRef.current?.setMobileFiring(false)}
+                onPointerMove={(e) => {
+                  if (joyTouchIdRef.current !== e.pointerId) return;
+                  e.stopPropagation();
+                  updateJoystickFromPointer(e.clientX, e.clientY);
+                }}
+                onPointerUp={(e) => {
+                  if (joyTouchIdRef.current === e.pointerId) resetJoystick();
+                }}
+                onPointerCancel={resetJoystick}
               >
-                FIRE
-              </button>
+                <div
+                  className="arena-joy-knob"
+                  style={{ transform: `translate(${knobOffset.x}px, ${knobOffset.y}px)` }}
+                />
+              </div>
+
+              <div className="arena-touch-actions">
+                <button
+                  type="button"
+                  className={`arena-mini-touch-btn${mobileSprintOn ? " is-toggled" : ""}`}
+                  aria-pressed={mobileSprintOn}
+                  onClick={() => {
+                    const next = !mobileSprintOn;
+                    setMobileSprintOn(next);
+                    engineRef.current?.setMobileSprint(next);
+                  }}
+                >
+                  Run
+                </button>
+                <button
+                  type="button"
+                  className={`arena-mini-touch-btn${hud.stance === "crouch" ? " is-toggled" : ""}`}
+                  aria-pressed={hud.stance === "crouch"}
+                  onClick={() => engineRef.current?.toggleCrouch()}
+                >
+                  Crouch
+                </button>
+                <button
+                  type="button"
+                  className="arena-mini-touch-btn"
+                  onClick={() => engineRef.current?.swapPrimarySecondary()}
+                >
+                  Swap
+                </button>
+                <button
+                  type="button"
+                  className="arena-mini-touch-btn"
+                  onClick={() => engineRef.current?.startReload()}
+                >
+                  Reload
+                </button>
+                <button
+                  type="button"
+                  className="arena-fire-btn"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    engineRef.current?.setMobileFiring(true);
+                  }}
+                  onPointerUp={() => engineRef.current?.setMobileFiring(false)}
+                  onPointerCancel={() => engineRef.current?.setMobileFiring(false)}
+                >
+                  FIRE
+                </button>
+              </div>
             </div>
-          </div>
+          </>
         ) : null}
 
-        {/* Loading Overlay */}
+        {/* ==================== LOADING / ERROR OVERLAY ==================== */}
         {!webglSupported ? (
           <div className="arena-center-overlay">
             <div className="arena-modal-card">
               <h2>WebGL Unavailable</h2>
-              <p>Your browser does not have WebGL enabled for the 3D Creator Arena.</p>
+              <p>Your browser does not have WebGL enabled for the 3D Moon Arena.</p>
               <div className="arena-modal-actions">
                 <button type="button" className="btn btn-primary" onClick={onExit}>
                   Back to Media Kit
@@ -353,8 +526,8 @@ export default function GameOverlay({
         ) : hud.phase === "loading" ? (
           <div className="arena-center-overlay">
             <div className="arena-modal-card">
-              <span className="eyebrow">Creator Arena · 3D Shooter</span>
-              <h2>Loading Arena Assets</h2>
+              <span className="eyebrow">Moon Crater Arena · Loading</span>
+              <h2>Preparing 3D Lobby</h2>
               <p>{hud.loadStatus}</p>
               <div className="arena-progress-track" role="progressbar" aria-valuenow={hud.loadProgress} aria-valuemin={0} aria-valuemax={100}>
                 <div className="arena-progress-fill" style={{ width: `${hud.loadProgress}%` }} />
@@ -363,82 +536,79 @@ export default function GameOverlay({
           </div>
         ) : null}
 
-        {/* Pause Overlay */}
-        {hud.phase === "paused" ? (
-          <div className="arena-center-overlay">
-            <div className="arena-modal-card">
-              <span className="eyebrow">Game Paused</span>
-              <h2>Take a Breather</h2>
-              <p>
-                Wave {hud.wave} · Score {hud.score.toLocaleString()} · Kills {hud.kills}
-              </p>
-              <div className="arena-modal-actions">
-                <button type="button" className="btn btn-primary" onClick={() => engineRef.current?.togglePause()}>
-                  <Play size={16} />
-                  Resume
-                </button>
-                <button type="button" className="btn btn-cyan" onClick={() => engineRef.current?.jumpToBossWave()}>
-                  <Swords size={16} />
-                  Boss Fight
-                </button>
-                <button type="button" className="btn btn-glass" onClick={() => engineRef.current?.startNewRun()}>
-                  <RotateCcw size={16} />
-                  Restart
-                </button>
-                <button type="button" className="btn btn-glass" onClick={onExit}>
-                  Exit to Media Kit
-                </button>
-              </div>
-            </div>
-          </div>
+        {/* ==================== SETTINGS MODAL (LOBBY + IN-MATCH PAUSE) ==================== */}
+        {settingsModalVisible ? (
+          <SettingsModal
+            settings={hud.settings}
+            inMatch={hud.phase === "paused"}
+            onChange={(next) => engineRef.current?.updateSettings(next)}
+            onRebindingChange={(active) => engineRef.current?.setRebindingKey(active)}
+            onClose={() => {
+              if (hud.phase === "paused") {
+                engineRef.current?.togglePause();
+              } else {
+                setLobbySettingsOpen(false);
+              }
+            }}
+            onReturnLobby={() => engineRef.current?.enterLobby()}
+            onRestartMatch={() => engineRef.current?.startMatch()}
+            onJumpToBoss={() => engineRef.current?.jumpToBossWave()}
+            onExitPortfolio={onExit}
+          />
         ) : null}
 
-        {/* Victory Overlay (Boss Defeated + REX Victory Dance!) */}
+        {/* ==================== VICTORY OVERLAY (BOSS TREASURE CLAIMED!) ==================== */}
         {hud.phase === "victory" ? (
-          <div className="arena-center-overlay" style={{ background: "rgba(7, 6, 13, 0.35)", alignItems: "flex-end", paddingBottom: "2rem" }}>
+          <div className="arena-center-overlay" style={{ background: "rgba(7, 6, 13, 0.36)", alignItems: "flex-end", paddingBottom: "1.75rem" }}>
             <div className="arena-modal-card">
               <span className="eyebrow">
-                <Trophy size={14} /> Boss Defeated!
+                <Trophy size={14} /> Boss &amp; Treasure Claimed!
               </span>
-              <h2>SHADOW CORE OVERLORD CLEARED!</h2>
+              <h2>MOON ARENA CLEARED!</h2>
               <p>
-                Final Score <strong>{hud.score.toLocaleString()}</strong> · {hud.kills} Eliminations
+                Match Cash <strong>+${hud.matchCash.toLocaleString()}</strong> · Lobby Bank{" "}
+                <strong>${hud.lobbyProfile.cash.toLocaleString()}</strong> · {hud.kills} Kills
               </p>
               <div className="arena-modal-actions">
-                <button type="button" className="btn btn-primary" onClick={() => engineRef.current?.continueEndless()}>
-                  <RefreshCw size={16} />
-                  Endless Arena
+                <button type="button" className="btn btn-primary" onClick={() => engineRef.current?.enterLobby()}>
+                  <Swords size={15} />
+                  Back to Lobby
                 </button>
-                <button type="button" className="btn btn-cyan" onClick={onWorkWithMe}>
+                <button type="button" className="btn btn-cyan" onClick={() => engineRef.current?.continueEndless()}>
+                  <RefreshCw size={15} />
+                  Endless Waves
+                </button>
+                <button type="button" className="btn btn-glass" onClick={onWorkWithMe}>
                   Work with REX
                 </button>
                 <a className="btn btn-glass" href={instagramUrl} target="_blank" rel="noreferrer">
-                  Follow @rexerkhela
+                  @rexerkhela
                 </a>
-                <button type="button" className="btn btn-glass" onClick={onExit}>
-                  Exit
-                </button>
               </div>
             </div>
           </div>
         ) : null}
 
-        {/* Game Over Overlay */}
+        {/* ==================== GAME OVER OVERLAY ==================== */}
         {hud.phase === "gameover" ? (
           <div className="arena-center-overlay">
             <div className="arena-modal-card">
-              <span className="eyebrow">Arena Eliminated</span>
+              <span className="eyebrow">Eliminated on Moon Surface</span>
               <h2>Game Over</h2>
               <p>
-                Reached Wave {hud.wave} · Score <strong>{hud.score.toLocaleString()}</strong> · {hud.kills} Kills
+                Wave {hud.wave} · Banked <strong>+${hud.matchCash.toLocaleString()}</strong> · Lobby Cash{" "}
+                <strong>${hud.lobbyProfile.cash.toLocaleString()}</strong>
               </p>
               <div className="arena-modal-actions">
-                <button type="button" className="btn btn-primary" onClick={() => engineRef.current?.startNewRun()}>
-                  <RotateCcw size={16} />
-                  Play Again
+                <button type="button" className="btn btn-primary" onClick={() => engineRef.current?.startMatch()}>
+                  <RotateCcw size={15} />
+                  Deploy Again
+                </button>
+                <button type="button" className="btn btn-cyan" onClick={() => engineRef.current?.enterLobby()}>
+                  Change Loadout (Lobby)
                 </button>
                 <button type="button" className="btn btn-glass" onClick={onExit}>
-                  Exit to Media Kit
+                  Exit Game
                 </button>
               </div>
             </div>

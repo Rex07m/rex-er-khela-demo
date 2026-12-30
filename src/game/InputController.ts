@@ -1,66 +1,128 @@
-import type { WeaponId } from "./weaponsData";
-import { WEAPONS } from "./weaponsData";
+import type { GameSettings } from "./settingsStore";
 
 export interface InputCallbacks {
   onReload: () => void;
   onSwapSlot: () => void;
-  onSelectWeapon: (id: WeaponId) => void;
+  onSelectSlot: (slot: "primary" | "secondary") => void;
+  onToggleCrouch: () => void;
   onTogglePause: () => void;
-  onToggleMute: () => void;
+  onCursorLockChange: (locked: boolean) => void;
+  isGameplayActive: () => boolean;
 }
 
 export class InputController {
   readonly keys = new Set<string>();
-  pointerNdcX = 0;
-  pointerNdcY = 0;
-  hasMouseAim = false;
   mouseFiring = false;
+  aimingAds = false;
+  cursorLocked = false;
 
-  // Mobile dual-stick state
+  // Accumulated camera mouse/touch deltas
+  private lookDeltaX = 0;
+  private lookDeltaY = 0;
+  private lastUnlockedX: number | null = null;
+  private lastUnlockedY: number | null = null;
+
+  // Mobile dual-stick controls
   joyX = 0;
   joyY = 0;
   mobileFiring = false;
-  mobileAimDeltaX = 0;
-
-  private readonly canvas: HTMLCanvasElement;
-  private readonly callbacks: InputCallbacks;
+  mobileSprint = false;
   private aimTouchId: number | null = null;
   private lastAimTouchX = 0;
+  private lastAimTouchY = 0;
 
-  constructor(canvas: HTMLCanvasElement, callbacks: InputCallbacks) {
+  private rebinding = false;
+  private settings: GameSettings;
+  private readonly canvas: HTMLCanvasElement;
+  private readonly callbacks: InputCallbacks;
+
+  constructor(canvas: HTMLCanvasElement, settings: GameSettings, callbacks: InputCallbacks) {
     this.canvas = canvas;
+    this.settings = settings;
     this.callbacks = callbacks;
 
     window.addEventListener("keydown", this.onKeyDown);
     window.addEventListener("keyup", this.onKeyUp);
-    this.canvas.addEventListener("pointermove", this.onPointerMove);
+    window.addEventListener("pointermove", this.onPointerMove);
     this.canvas.addEventListener("pointerdown", this.onPointerDown);
     window.addEventListener("pointerup", this.onPointerUp);
     this.canvas.addEventListener("contextmenu", this.onContextMenu);
+    document.addEventListener("pointerlockchange", this.onPointerLockChange);
   }
+
+  updateSettings(settings: GameSettings): void {
+    this.settings = settings;
+  }
+
+  setRebinding(active: boolean): void {
+    this.rebinding = active;
+    if (active) {
+      this.clearAll();
+    }
+  }
+
+  togglePointerLock(): void {
+    if (document.pointerLockElement === this.canvas) {
+      document.exitPointerLock?.();
+    } else if (this.callbacks.isGameplayActive()) {
+      try {
+        const res = this.canvas.requestPointerLock?.() as unknown as Promise<void> | undefined;
+        if (res && typeof res.catch === "function") {
+          res.catch(() => {
+            // Pointer lock may be blocked if not triggered by direct gesture
+          });
+        }
+      } catch {
+        // Ignore browser pointer-lock exceptions
+      }
+    }
+  }
+
+  exitPointerLock(): void {
+    if (document.pointerLockElement) {
+      document.exitPointerLock?.();
+    }
+  }
+
+  private onPointerLockChange = () => {
+    this.cursorLocked = document.pointerLockElement === this.canvas;
+    this.lastUnlockedX = null;
+    this.lastUnlockedY = null;
+    this.callbacks.onCursorLockChange(this.cursorLocked);
+  };
 
   private onContextMenu = (e: MouseEvent) => {
     e.preventDefault();
   };
 
   private onKeyDown = (e: KeyboardEvent) => {
+    if (this.rebinding) return;
     const code = e.code;
+    const kb = this.settings.keybinds;
+
+    if (code === kb.pause) {
+      e.preventDefault();
+      this.callbacks.onTogglePause();
+      return;
+    }
+
+    if (!this.callbacks.isGameplayActive()) return;
+
     this.keys.add(code);
 
-    if (code === "KeyR") {
+    if (code === kb.toggleCursor) {
+      e.preventDefault();
+      this.togglePointerLock();
+    } else if (code === kb.crouch && !e.repeat) {
+      this.callbacks.onToggleCrouch();
+    } else if (code === kb.reload && !e.repeat) {
       this.callbacks.onReload();
-    } else if (code === "KeyQ") {
+    } else if (code === kb.swapWeapon && !e.repeat) {
       this.callbacks.onSwapSlot();
-    } else if (code === "KeyP") {
-      this.callbacks.onTogglePause();
-    } else if (code === "KeyM") {
-      this.callbacks.onToggleMute();
-    } else if (code.startsWith("Digit")) {
-      const idx = Number(code.slice(5)) - 1;
-      const weapon = WEAPONS[idx];
-      if (weapon) {
-        this.callbacks.onSelectWeapon(weapon.id);
-      }
+    } else if (code === kb.primarySlot && !e.repeat) {
+      this.callbacks.onSelectSlot("primary");
+    } else if (code === kb.secondarySlot && !e.repeat) {
+      this.callbacks.onSelectSlot("secondary");
     }
   };
 
@@ -69,33 +131,55 @@ export class InputController {
   };
 
   private onPointerMove = (e: PointerEvent) => {
+    if (!this.callbacks.isGameplayActive()) return;
+
     if (e.pointerType === "touch") {
       if (this.aimTouchId === e.pointerId) {
         const dx = e.clientX - this.lastAimTouchX;
+        const dy = e.clientY - this.lastAimTouchY;
         this.lastAimTouchX = e.clientX;
-        this.mobileAimDeltaX += dx;
+        this.lastAimTouchY = e.clientY;
+        this.lookDeltaX += dx * 1.45;
+        this.lookDeltaY += dy * 1.25;
       }
       return;
     }
 
-    const rect = this.canvas.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-    this.pointerNdcX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-    this.pointerNdcY = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
-    this.hasMouseAim = true;
+    // Mouse look works seamlessly BOTH when cursor is hidden/locked (X) AND smoothly when unlocked!
+    if (this.cursorLocked) {
+      this.lookDeltaX += e.movementX;
+      this.lookDeltaY += e.movementY;
+    } else {
+      if (this.lastUnlockedX !== null && this.lastUnlockedY !== null) {
+        const dx = e.clientX - this.lastUnlockedX;
+        const dy = e.clientY - this.lastUnlockedY;
+        // Guard against sudden large jump when cursor re-enters viewport
+        if (Math.abs(dx) < 160 && Math.abs(dy) < 160) {
+          this.lookDeltaX += dx * 0.85;
+          this.lookDeltaY += dy * 0.75;
+        }
+      }
+      this.lastUnlockedX = e.clientX;
+      this.lastUnlockedY = e.clientY;
+    }
   };
 
   private onPointerDown = (e: PointerEvent) => {
+    if (!this.callbacks.isGameplayActive()) return;
+
     if (e.pointerType === "touch") {
       if (this.aimTouchId === null) {
         this.aimTouchId = e.pointerId;
         this.lastAimTouchX = e.clientX;
+        this.lastAimTouchY = e.clientY;
       }
       return;
     }
+
     if (e.button === 0) {
-      this.onPointerMove(e);
       this.mouseFiring = true;
+    } else if (e.button === 2) {
+      this.aimingAds = true;
     }
   };
 
@@ -106,36 +190,57 @@ export class InputController {
       }
       return;
     }
+
     if (e.button === 0) {
       this.mouseFiring = false;
+    } else if (e.button === 2) {
+      this.aimingAds = false;
     }
   };
 
-  getMoveVector(): { x: number; z: number } {
-    let x = this.joyX;
-    let z = this.joyY;
+  /**
+   * Returns local input movement axes:
+   * - forward: +1 forward (W), -1 backward (S)
+   * - right:   +1 strafe right (D), -1 strafe left (A)
+   */
+  getLocalMove(): { forward: number; right: number } {
+    const kb = this.settings.keybinds;
+    let forward = -this.joyY;
+    let right = this.joyX;
 
-    if (this.keys.has("KeyW") || this.keys.has("ArrowUp")) z -= 1;
-    if (this.keys.has("KeyS") || this.keys.has("ArrowDown")) z += 1;
-    if (this.keys.has("KeyA") || this.keys.has("ArrowLeft")) x -= 1;
-    if (this.keys.has("KeyD") || this.keys.has("ArrowRight")) x += 1;
+    if (this.keys.has(kb.forward) || this.keys.has("ArrowUp")) forward += 1;
+    if (this.keys.has(kb.backward) || this.keys.has("ArrowDown")) forward -= 1;
+    if (this.keys.has(kb.right) || this.keys.has("ArrowRight")) right += 1;
+    if (this.keys.has(kb.left) || this.keys.has("ArrowLeft")) right -= 1;
 
-    const len = Math.hypot(x, z);
+    const len = Math.hypot(forward, right);
     if (len > 1) {
-      x /= len;
-      z /= len;
+      forward /= len;
+      right /= len;
     }
-    return { x, z };
+    return { forward, right };
+  }
+
+  isSprinting(): boolean {
+    const sKey = this.settings.keybinds.sprint;
+    return (
+      this.mobileSprint ||
+      this.keys.has(sKey) ||
+      (sKey === "ShiftLeft" && this.keys.has("ShiftRight"))
+    );
   }
 
   isFiring(): boolean {
     return this.mouseFiring || this.mobileFiring || this.keys.has("Space");
   }
 
-  consumeMobileAimDeltaX(): number {
-    const d = this.mobileAimDeltaX;
-    this.mobileAimDeltaX = 0;
-    return d;
+  consumeLookDelta(): { dx: number; dy: number } {
+    const sens = this.settings.sensitivity * (this.aimingAds ? 0.62 : 1.0);
+    const dx = this.lookDeltaX * sens;
+    const dy = this.lookDeltaY * sens;
+    this.lookDeltaX = 0;
+    this.lookDeltaY = 0;
+    return { dx, dy };
   }
 
   setJoystick(nx: number, ny: number): void {
@@ -147,22 +252,32 @@ export class InputController {
     this.mobileFiring = firing;
   }
 
+  setMobileSprint(sprinting: boolean): void {
+    this.mobileSprint = sprinting;
+  }
+
   clearAll(): void {
     this.keys.clear();
     this.mouseFiring = false;
+    this.aimingAds = false;
     this.mobileFiring = false;
     this.joyX = 0;
     this.joyY = 0;
     this.aimTouchId = null;
-    this.mobileAimDeltaX = 0;
+    this.lookDeltaX = 0;
+    this.lookDeltaY = 0;
+    this.lastUnlockedX = null;
+    this.lastUnlockedY = null;
   }
 
   dispose(): void {
+    this.exitPointerLock();
     window.removeEventListener("keydown", this.onKeyDown);
     window.removeEventListener("keyup", this.onKeyUp);
-    this.canvas.removeEventListener("pointermove", this.onPointerMove);
+    window.removeEventListener("pointermove", this.onPointerMove);
     this.canvas.removeEventListener("pointerdown", this.onPointerDown);
     window.removeEventListener("pointerup", this.onPointerUp);
     this.canvas.removeEventListener("contextmenu", this.onContextMenu);
+    document.removeEventListener("pointerlockchange", this.onPointerLockChange);
   }
 }

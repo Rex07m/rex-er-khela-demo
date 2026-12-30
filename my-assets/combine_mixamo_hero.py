@@ -32,13 +32,15 @@ ORM_PATH = os.path.join(ASSETS_DIR, "REX_Hero_ORM.png")
 
 CLIPS = [
     # (clip_name, fbx_path, make_in_place, time_scale_to_60fps)
-    ("idle",   os.path.join(MIXAMO_DIR, "idle.fbx"),                        False, 1.0),
-    ("run",    os.path.join(MIXAMO_DIR, "Shooter_Pack", "rifle run.fbx"),   True,  2.0),  # 30fps pack -> 60fps scene + In-Place!
-    ("shoot",  os.path.join(MIXAMO_DIR, "shoot.fbx"),                       False, 1.0),
-    ("reload", os.path.join(MIXAMO_DIR, "reload.fbx"),                      False, 1.0),
-    ("hit",    os.path.join(MIXAMO_DIR, "hit.fbx"),                         False, 1.0),
-    ("death",  os.path.join(MIXAMO_DIR, "death.fbx"),                       False, 1.0),
-    ("dance",  os.path.join(MIXAMO_DIR, "dance.fbx"),                       False, 1.0),
+    ("idle",   os.path.join(MIXAMO_DIR, "idle.fbx"),                              False, 1.0),
+    ("walk",   os.path.join(MIXAMO_DIR, "Shooter_Pack", "walking.fbx"),           True,  2.0),  # 30fps pack -> 60fps + In-Place!
+    ("run",    os.path.join(MIXAMO_DIR, "Shooter_Pack", "rifle run.fbx"),         True,  2.0),  # 30fps pack -> 60fps + In-Place!
+    ("crouch", os.path.join(MIXAMO_DIR, "Lite_Rifle_Pack", "idle crouching.fbx"), False, 2.0),  # 30fps pack -> 60fps!
+    ("shoot",  os.path.join(MIXAMO_DIR, "shoot.fbx"),                             False, 1.0),
+    ("reload", os.path.join(MIXAMO_DIR, "reload.fbx"),                            False, 1.0),
+    ("hit",    os.path.join(MIXAMO_DIR, "hit.fbx"),                               False, 1.0),
+    ("death",  os.path.join(MIXAMO_DIR, "death.fbx"),                             False, 1.0),
+    ("dance",  os.path.join(MIXAMO_DIR, "dance.fbx"),                             False, 1.0),
 ]
 
 
@@ -381,13 +383,8 @@ def main():
 
     act_map = dict(collected_actions)
     pose_renders = [
-        render_pose("idle",   act_map["idle"],   15, "pose_idle.png"),
-        render_pose("run",    act_map["run"],    24, "pose_run_mid.png"),
-        render_pose("shoot",  act_map["shoot"],   6, "pose_shoot.png"),
-        render_pose("reload", act_map["reload"], 35, "pose_reload.png"),
-        render_pose("hit",    act_map["hit"],    12, "pose_hit.png"),
-        render_pose("dance",  act_map["dance"],  45, "pose_dance.png", cam_loc=(1.35, -3.15, 1.15), target=(0.0, 0.0, 1.05)),
-        render_pose("death",  act_map["death"],  40, "pose_death.png", cam_loc=(1.6, -2.6, 1.4), target=(0.0, 0.4, 0.45)),
+        render_pose("walk",   act_map["walk"],   24, "pose_walk.png"),
+        render_pose("crouch", act_map["crouch"], 20, "pose_crouch.png"),
     ]
 
     # Restore clean unmuted NLA state & re-save .blend!

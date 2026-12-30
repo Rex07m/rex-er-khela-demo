@@ -1,13 +1,28 @@
 import * as THREE from "three";
 import { ArenaEnvironment } from "./ArenaEnvironment";
-import { AudioManager } from "./AudioManager";
+import { AudioManager, type MovementGait } from "./AudioManager";
 import { CombatPool } from "./CombatPool";
 import { EnemyManager, type BossHudState } from "./EnemyManager";
 import { HeroController } from "./HeroController";
 import { InputController } from "./InputController";
+import { LootManager, type LootPickupEvent } from "./LootManager";
+import {
+  loadProfile,
+  loadSettings,
+  saveProfile,
+  saveSettings,
+  type GameSettings,
+  type LobbyProfile,
+} from "./settingsStore";
 import { WEAPON_BY_ID, WEAPONS, type WeaponId, type WeaponSlot } from "./weaponsData";
 
-export type ArenaPhase = "loading" | "playing" | "paused" | "victory" | "gameover";
+export type ArenaPhase = "loading" | "lobby" | "playing" | "paused" | "victory" | "gameover";
+
+export interface PickupToast {
+  id: number;
+  kind: LootPickupEvent["kind"];
+  label: string;
+}
 
 export interface ArenaHudSnapshot {
   phase: ArenaPhase;
@@ -17,6 +32,9 @@ export interface ArenaHudSnapshot {
   maxHp: number;
   score: number;
   kills: number;
+  matchCash: number;
+  lobbyProfile: LobbyProfile;
+  settings: GameSettings;
   wave: number;
   waveBanner: string;
   enemiesLeft: number;
@@ -27,7 +45,12 @@ export interface ArenaHudSnapshot {
   ammo: number;
   magSize: number;
   reloading: boolean;
-  muted: boolean;
+  stance: "stand" | "sprint" | "crouch";
+  adsActive: boolean;
+  cursorLocked: boolean;
+  crosshairSpread: number;
+  hitmarkerActive: boolean;
+  toasts: PickupToast[];
   boss: BossHudState;
   endlessMode: boolean;
 }
@@ -44,10 +67,14 @@ export class ArenaEngine {
   private readonly combatPool: CombatPool;
   private readonly hero: HeroController;
   private readonly enemies: EnemyManager;
+  private readonly loot: LootManager;
   private readonly input: InputController;
 
   private readonly onHudChange: (snapshot: ArenaHudSnapshot) => void;
   private readonly isLowQuality: boolean;
+
+  private settings: GameSettings = loadSettings();
+  private profile: LobbyProfile = loadProfile();
 
   private phase: ArenaPhase = "loading";
   private loadProgress = 0;
@@ -57,34 +84,48 @@ export class ArenaEngine {
   private readonly maxHp = 100;
   private score = 0;
   private kills = 0;
+  private matchCash = 0;
   private wave = 1;
-  private waveBanner = "WAVE 1 · SPEC-OPS AMBUSH";
+  private waveBanner = "MOON CRATER ARENA";
   private waveDelayTimer = 0;
+  private awaitingBossChest = false;
   private endlessMode = false;
 
-  private primaryWeaponId: WeaponId = "assault_m4";
-  private secondaryWeaponId: WeaponId = "pistol";
+  // Player carries ONLY the 1 chosen Primary + 1 chosen Secondary during a match!
+  private primaryWeaponId: WeaponId = this.profile.selectedPrimary;
+  private secondaryWeaponId: WeaponId = this.profile.selectedSecondary;
   private activeSlot: WeaponSlot = "primary";
-  private activeWeaponId: WeaponId = "assault_m4";
+  private activeWeaponId: WeaponId = this.profile.selectedPrimary;
   private readonly ammoByWeapon = new Map<WeaponId, number>();
+
+  // PUBG Over-the-Shoulder 3rd-Person Camera angles
+  private camYaw = 0; // Direction camera looks forward (radians; 0 = -Z? Let's define forward = (-sin(camYaw), -cos(camYaw)))
+  private camPitch = 0.14; // Slight downward look over shoulder
+  private isCrouching = false;
+  private stance: "stand" | "sprint" | "crouch" = "stand";
+  private cursorLocked = false;
 
   private fireCooldown = 0;
   private reloadTimer = 0;
   private cameraShake = 0;
+  private recoilSpread = 0;
+  private hitmarkerTimer = 0;
   private elapsed = 0;
   private hudEmitAccum = 0;
   private disposed = false;
   private rafId = 0;
   private lastTime = 0;
 
+  private nextToastId = 1;
+  private readonly toasts: Array<PickupToast & { expiresAt: number }> = [];
+
   private readonly raycaster = new THREE.Raycaster();
-  private readonly aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.15);
-  private readonly aimPoint = new THREE.Vector3();
+  private readonly centerNdc = new THREE.Vector2(0, 0);
   private readonly muzzleTmp = new THREE.Vector3();
-  private readonly shotDirTmp = new THREE.Vector3();
-  private readonly camTarget = new THREE.Vector3();
-  private readonly camDesired = new THREE.Vector3();
-  private readonly aimRing: THREE.Mesh;
+  private readonly aimTargetTmp = new THREE.Vector3();
+  private readonly aimDirTmp = new THREE.Vector3();
+  private readonly camTargetTmp = new THREE.Vector3();
+  private readonly camDesiredTmp = new THREE.Vector3();
 
   constructor(
     container: HTMLElement,
@@ -99,8 +140,7 @@ export class ArenaEngine {
     const w = Math.max(container.clientWidth, 300);
     const h = Math.max(container.clientHeight, 300);
 
-    this.camera = new THREE.PerspectiveCamera(46, w / h, 0.1, 110);
-    this.camera.position.set(0, 8.8, 16.5);
+    this.camera = new THREE.PerspectiveCamera(56, w / h, 0.12, 180);
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: !this.isLowQuality,
@@ -124,36 +164,27 @@ export class ArenaEngine {
     canvas.style.touchAction = "none";
     container.replaceChildren(canvas);
 
-    // Subtle ground aim reticle ring on desktop
-    this.aimRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.28, 0.42, 24),
-      new THREE.MeshBasicMaterial({
-        color: 0x2ce6ff,
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.72,
-      }),
-    );
-    this.aimRing.rotation.x = -Math.PI / 2;
-    this.aimRing.position.set(0, 0.04, 0);
-    this.aimRing.visible = !isMobile;
-    this.scene.add(this.aimRing);
-
     for (const wp of WEAPONS) {
       this.ammoByWeapon.set(wp.id, wp.magSize);
     }
 
     this.arena = new ArenaEnvironment(this.scene, this.isLowQuality);
-    this.audio = new AudioManager();
+    this.audio = new AudioManager(this.settings);
     this.combatPool = new CombatPool(this.scene);
     this.hero = new HeroController(this.scene);
     this.enemies = new EnemyManager(this.scene);
-    this.input = new InputController(canvas, {
+    this.loot = new LootManager(this.scene);
+    this.input = new InputController(canvas, this.settings, {
       onReload: () => this.startReload(),
       onSwapSlot: () => this.swapPrimarySecondary(),
-      onSelectWeapon: (id) => void this.selectWeapon(id),
+      onSelectSlot: (slot) => this.equipMatchSlot(slot),
+      onToggleCrouch: () => this.toggleCrouch(),
       onTogglePause: () => this.togglePause(),
-      onToggleMute: () => this.toggleMute(),
+      onCursorLockChange: (locked) => {
+        this.cursorLocked = locked;
+        this.emitHud();
+      },
+      isGameplayActive: () => this.phase === "playing",
     });
 
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
@@ -165,47 +196,105 @@ export class ArenaEngine {
 
   private async bootstrap(): Promise<void> {
     try {
-      this.loadStatus = "Loading REX 3D Character (hero.glb)...";
+      this.loadStatus = "Loading REX 3D Character (9 animations)...";
       this.emitHud();
       await this.hero.load((pct) => {
         if (this.disposed) return;
-        this.loadProgress = Math.round(pct * 0.55);
+        this.loadProgress = Math.round(pct * 0.35);
         this.emitHud();
-      }, this.isLowQuality);
+      }, this.isLowQuality, this.primaryWeaponId);
 
       if (this.disposed) return;
-      this.loadProgress = 60;
-      this.loadStatus = "Loading Spec-Ops, Frost Warrior, Boss & SFX...";
+      this.loadProgress = 42;
+      this.loadStatus = "Loading Moon Crater Field Map...";
+      this.emitHud();
+      await this.arena.loadMoonMap();
+
+      if (this.disposed) return;
+      this.loadProgress = 68;
+      this.loadStatus = "Loading NPCs, Boss, Loot & Footstep Audio...";
       this.emitHud();
       await Promise.all([
         this.enemies.loadTemplates(this.isLowQuality),
+        this.loot.loadTemplates(),
         this.audio.loadAll(),
       ]);
 
       if (this.disposed) return;
       this.loadProgress = 100;
-      this.loadStatus = "Creator Arena Ready!";
-      this.startNewRun();
+      this.enterLobby();
 
       this.lastTime = performance.now();
       this.rafId = requestAnimationFrame(this.loop);
     } catch (err) {
       if (this.disposed) return;
-      this.loadStatus = err instanceof Error ? `Load failed: ${err.message}` : "Failed to initialize Creator Arena.";
+      this.loadStatus = err instanceof Error ? `Load failed: ${err.message}` : "Failed to load Moon Arena.";
       this.emitHud();
     }
   }
 
-  startNewRun(): void {
+  /** Enter the separate 3D Character Lobby where player inspects REX, counts Cash & picks Loadout */
+  enterLobby(): void {
+    this.input.exitPointerLock();
+    this.input.clearAll();
+    this.audio.updateFootsteps("idle");
+    this.combatPool.clearAll();
+    this.enemies.clearAll();
+    this.loot.clearAll();
+
+    this.isCrouching = false;
+    this.stance = "stand";
+    this.awaitingBossChest = false;
+    const gy = this.arena.getGroundHeight(0, 0);
+    this.hero.reset(0, gy, 0, 0.25);
+    this.activeSlot = "primary";
+    this.activeWeaponId = this.primaryWeaponId;
+    void this.hero.equipWeapon(this.activeWeaponId);
+
+    this.phase = "lobby";
+    this.emitHud();
+  }
+
+  /** Choose Primary or Secondary in the Lobby before starting the match! */
+  async chooseLobbyWeapon(id: WeaponId): Promise<void> {
+    const def = WEAPON_BY_ID[id];
+    if (!def) return;
+    if (def.slot === "primary") {
+      this.primaryWeaponId = id;
+      this.profile.selectedPrimary = id;
+      this.activeSlot = "primary";
+    } else {
+      this.secondaryWeaponId = id;
+      this.profile.selectedSecondary = id;
+      this.activeSlot = "secondary";
+    }
+    this.activeWeaponId = id;
+    saveProfile(this.profile);
+
+    this.audio.unlock();
+    this.audio.playWeaponEquip(id);
+    await this.hero.equipWeapon(id);
+    this.emitHud();
+  }
+
+  /** Start a fresh match carrying ONLY the 2 weapons chosen in the Lobby! */
+  startMatch(): void {
+    this.audio.unlock();
     this.hp = this.maxHp;
     this.score = 0;
     this.kills = 0;
+    this.matchCash = 0;
     this.wave = 1;
     this.endlessMode = false;
+    this.awaitingBossChest = false;
     this.waveDelayTimer = 0;
     this.fireCooldown = 0;
     this.reloadTimer = 0;
     this.cameraShake = 0;
+    this.recoilSpread = 0;
+    this.isCrouching = false;
+    this.stance = "stand";
+    this.toasts.length = 0;
 
     for (const wp of WEAPONS) {
       this.ammoByWeapon.set(wp.id, wp.magSize);
@@ -213,39 +302,59 @@ export class ArenaEngine {
 
     this.combatPool.clearAll();
     this.enemies.clearAll();
+    this.loot.clearAll();
     this.input.clearAll();
-    this.hero.reset(0, 8);
-    void this.selectWeapon(this.primaryWeaponId);
 
-    const waveInfo = this.enemies.spawnWave(1, this.hero.pos);
+    const sy = this.arena.getGroundHeight(0, 12);
+    this.camYaw = 0; // Looking straight toward -Z across the craters
+    this.camPitch = 0.14;
+    this.hero.reset(0, sy, 12, Math.PI);
+
+    this.activeSlot = "primary";
+    this.activeWeaponId = this.primaryWeaponId;
+    void this.hero.equipWeapon(this.activeWeaponId);
+
+    const waveInfo = this.enemies.spawnWave(1, this.hero.pos, this.arena);
     this.waveBanner = waveInfo.label;
     this.phase = "playing";
+    this.lastTime = performance.now();
+    this.emitHud();
+  }
+
+  jumpToBossWave(): void {
+    this.audio.unlock();
+    this.hp = this.maxHp;
+    this.wave = 3;
+    this.endlessMode = false;
+    this.awaitingBossChest = false;
+    this.waveDelayTimer = 0;
+    this.isCrouching = false;
+    this.combatPool.clearAll();
+    this.enemies.clearAll();
+    this.loot.clearAll();
+    this.input.clearAll();
+
+    const sy = this.arena.getGroundHeight(0, 12);
+    this.camYaw = 0;
+    this.camPitch = 0.12;
+    this.hero.reset(0, sy, 12, Math.PI);
+    void this.hero.equipWeapon(this.activeWeaponId);
+
+    const waveInfo = this.enemies.spawnWave(3, this.hero.pos, this.arena);
+    this.waveBanner = waveInfo.label;
+    this.phase = "playing";
+    this.lastTime = performance.now();
     this.emitHud();
   }
 
   continueEndless(): void {
     this.endlessMode = true;
-    this.hp = Math.min(this.maxHp, this.hp + 45);
+    this.awaitingBossChest = false;
+    this.hp = Math.min(this.maxHp, this.hp + 50);
     this.wave += 1;
-    this.hero.reset(this.hero.pos.x, this.hero.pos.z);
+    this.hero.reset(this.hero.pos.x, this.hero.pos.y, this.hero.pos.z, this.hero.yaw);
     void this.hero.equipWeapon(this.activeWeaponId);
-    const waveInfo = this.enemies.spawnWave(this.wave, this.hero.pos);
-    this.waveBanner = waveInfo.label;
-    this.phase = "playing";
-    this.emitHud();
-  }
-
-  jumpToBossWave(): void {
-    this.hp = this.maxHp;
-    this.wave = 3;
-    this.endlessMode = false;
-    this.waveDelayTimer = 0;
-    this.combatPool.clearAll();
-    this.enemies.clearAll();
-    this.input.clearAll();
-    this.hero.reset(0, 10);
-    void this.hero.equipWeapon(this.activeWeaponId);
-    const waveInfo = this.enemies.spawnWave(3, this.hero.pos);
+    const waveInfo = this.enemies.spawnWave(this.wave, this.hero.pos, this.arena);
     this.waveBanner = waveInfo.label;
     this.phase = "playing";
     this.lastTime = performance.now();
@@ -255,7 +364,9 @@ export class ArenaEngine {
   togglePause(): void {
     if (this.phase === "playing") {
       this.phase = "paused";
+      this.input.exitPointerLock();
       this.input.clearAll();
+      this.audio.updateFootsteps("idle");
       this.emitHud();
     } else if (this.phase === "paused") {
       this.phase = "playing";
@@ -264,37 +375,31 @@ export class ArenaEngine {
     }
   }
 
-  toggleMute(): void {
-    this.audio.unlock();
-    this.audio.toggleMute();
-    this.emitHud();
+  toggleCursorLock(): void {
+    this.input.togglePointerLock();
   }
 
-  async selectWeapon(id: WeaponId): Promise<void> {
-    const def = WEAPON_BY_ID[id];
-    if (!def) return;
-    const changed = this.activeWeaponId !== id;
-    if (def.slot === "primary") {
-      this.primaryWeaponId = id;
-      this.activeSlot = "primary";
-    } else {
-      this.secondaryWeaponId = id;
-      this.activeSlot = "secondary";
-    }
-    this.activeWeaponId = id;
+  equipMatchSlot(slot: WeaponSlot): void {
+    const nextId = slot === "primary" ? this.primaryWeaponId : this.secondaryWeaponId;
+    if (this.activeWeaponId === nextId) return;
+    this.activeSlot = slot;
+    this.activeWeaponId = nextId;
     this.reloadTimer = 0;
-    this.fireCooldown = 0.12;
-    await this.hero.equipWeapon(id);
-    if (changed && this.phase === "playing") {
-      this.audio.unlock();
-      this.audio.playWeaponEquip(id);
-    }
+    this.fireCooldown = 0.14;
+    this.audio.unlock();
+    this.audio.playWeaponEquip(nextId);
+    void this.hero.equipWeapon(nextId);
     this.emitHud();
   }
 
   swapPrimarySecondary(): void {
-    const nextId = this.activeSlot === "primary" ? this.secondaryWeaponId : this.primaryWeaponId;
-    void this.selectWeapon(nextId);
+    this.equipMatchSlot(this.activeSlot === "primary" ? "secondary" : "primary");
+  }
+
+  toggleCrouch(): void {
+    if (this.phase !== "playing") return;
+    this.isCrouching = !this.isCrouching;
+    this.emitHud();
   }
 
   startReload(): void {
@@ -310,12 +415,43 @@ export class ArenaEngine {
     this.emitHud();
   }
 
+  updateSettings(next: GameSettings): void {
+    this.settings = {
+      ...next,
+      keybinds: { ...next.keybinds },
+    };
+    saveSettings(this.settings);
+    this.audio.applySettings(this.settings);
+    this.input.updateSettings(this.settings);
+    this.emitHud();
+  }
+
+  setRebindingKey(active: boolean): void {
+    this.input.setRebinding(active);
+  }
+
   setJoystick(nx: number, ny: number): void {
     this.input.setJoystick(nx, ny);
   }
 
   setMobileFiring(firing: boolean): void {
     this.input.setMobileFiring(firing);
+  }
+
+  setMobileSprint(sprinting: boolean): void {
+    this.input.setMobileSprint(sprinting);
+  }
+
+  private pushToast(kind: LootPickupEvent["kind"], label: string): void {
+    this.toasts.push({
+      id: this.nextToastId++,
+      kind,
+      label,
+      expiresAt: this.elapsed + 3.0,
+    });
+    if (this.toasts.length > 4) {
+      this.toasts.shift();
+    }
   }
 
   private handleResize(): void {
@@ -345,49 +481,160 @@ export class ArenaEngine {
     this.elapsed += dt;
     this.arena.update(this.elapsed);
 
+    // Expire old pickup toasts
+    for (let i = this.toasts.length - 1; i >= 0; i--) {
+      if (this.elapsed >= this.toasts[i].expiresAt) {
+        this.toasts.splice(i, 1);
+      }
+    }
+
+    if (this.hitmarkerTimer > 0) {
+      this.hitmarkerTimer = Math.max(0, this.hitmarkerTimer - dt);
+    }
+    if (this.recoilSpread > 0) {
+      this.recoilSpread = Math.max(0, this.recoilSpread - dt * 2.4);
+    }
+
+    // 1. LOBBY SHOWCASE MODE
+    if (this.phase === "lobby") {
+      this.hero.yaw = 0.28 + Math.sin(this.elapsed * 0.45) * 0.35;
+      this.hero.update(dt, "idle", false, false, false);
+
+      // Frame REX heroically on the right-center of the sunlit Moon Crater Field!
+      const gy = this.hero.pos.y;
+      this.camDesiredTmp.set(0.55, gy + 1.48, 3.35);
+      this.camTargetTmp.set(-0.32, gy + 1.04, 0.0);
+      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 44, Math.min(1, dt * 6));
+      this.camera.updateProjectionMatrix();
+      this.camera.position.lerp(this.camDesiredTmp, Math.min(1, dt * 6));
+      this.camera.lookAt(this.camTargetTmp);
+      return;
+    }
+
+    // 2. PLAYING / VICTORY / GAMEOVER SIMULATION
     const isPlaying = this.phase === "playing";
-    const move = isPlaying ? this.input.getMoveVector() : { x: 0, z: 0 };
-    const isMoving = Math.abs(move.x) > 0.05 || Math.abs(move.z) > 0.05;
+    let gait: MovementGait = "idle";
 
     if (isPlaying) {
-      const moveSpeed = 7.4;
-      this.hero.pos.x += move.x * moveSpeed * dt;
-      this.hero.pos.z += move.z * moveSpeed * dt;
-      this.arena.resolveMovement(this.hero.pos, 0.56);
+      // Mouse / Touch Look rotates PUBG Over-the-Shoulder Camera
+      const { dx, dy } = this.input.consumeLookDelta();
+      this.camYaw -= dx * 0.0028;
+      this.camPitch = Math.max(-0.42, Math.min(0.68, this.camPitch + dy * 0.0024));
 
-      // Update REX facing yaw
-      const touchDelta = this.input.consumeMobileAimDeltaX();
-      if (Math.abs(touchDelta) > 0.1) {
-        this.hero.yaw -= touchDelta * 0.0075;
-      } else if (this.input.hasMouseAim) {
-        this.raycaster.setFromCamera(
-          new THREE.Vector2(this.input.pointerNdcX, this.input.pointerNdcY),
-          this.camera,
-        );
-        if (this.raycaster.ray.intersectPlane(this.aimPlane, this.aimPoint)) {
-          const dx = this.aimPoint.x - this.hero.pos.x;
-          const dz = this.aimPoint.z - this.hero.pos.z;
-          if (dx * dx + dz * dz > 0.15) {
-            this.hero.yaw = Math.atan2(dx, dz);
-            this.aimRing.position.set(this.aimPoint.x, 0.05, this.aimPoint.z);
-          }
-        }
-      } else if (this.input.isFiring()) {
-        // Mobile soft auto-aim toward closest living enemy when tapping FIRE!
-        const nearest = this.enemies.findNearestLiving(this.hero.pos, 22);
-        if (nearest) {
-          this.hero.yaw = Math.atan2(nearest.pos.x - this.hero.pos.x, nearest.pos.z - this.hero.pos.z);
-        }
-      } else if (isMoving) {
-        // Smoothly face movement direction on mobile when running
-        const targetYaw = Math.atan2(move.x, move.z);
-        let diff = targetYaw - this.hero.yaw;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        this.hero.yaw += diff * Math.min(1, dt * 10);
+      const localMove = this.input.getLocalMove();
+      const moving = Math.hypot(localMove.forward, localMove.right) > 0.05;
+      const wantsSprint = this.input.isSprinting() && localMove.forward > 0.2 && !this.input.aimingAds;
+
+      // Sprinting cleanly stands REX up from crouch (just like PUBG!)
+      if (wantsSprint && this.isCrouching) {
+        this.isCrouching = false;
       }
 
-      // Reload & Fire logic
+      if (moving) {
+        gait = this.isCrouching ? "crouch" : wantsSprint ? "run" : "walk";
+      } else {
+        gait = "idle";
+      }
+      this.stance = this.isCrouching ? "crouch" : gait === "run" ? "sprint" : "stand";
+
+      // Camera-relative horizontal basis vectors:
+      // Forward = (-sin(camYaw), -cos(camYaw)), Right = (cos(camYaw), -sin(camYaw))
+      const fwdX = -Math.sin(this.camYaw);
+      const fwdZ = -Math.cos(this.camYaw);
+      const rightX = Math.cos(this.camYaw);
+      const rightZ = -Math.sin(this.camYaw);
+
+      const speed = gait === "run" ? 8.3 : gait === "crouch" ? 2.85 : 5.05;
+      const moveX = (fwdX * localMove.forward + rightX * localMove.right) * speed;
+      const moveZ = (fwdZ * localMove.forward + rightZ * localMove.right) * speed;
+
+      this.hero.pos.x += moveX * dt;
+      this.hero.pos.z += moveZ * dt;
+      this.arena.resolveMovement(this.hero.pos, 0.56);
+
+      // Update REX facing yaw: aligned with camera aim forward (PUBG tactical over-the-shoulder stance!)
+      const aimForwardYaw = Math.atan2(fwdX, fwdZ);
+      let diff = aimForwardYaw - this.hero.yaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      this.hero.yaw += diff * Math.min(1, dt * 16);
+
+      // Sync Moon gravel footsteps to exact movement gait (walk normal, run fast, crouch slow!)
+      this.audio.updateFootsteps(gait);
+    } else {
+      this.audio.updateFootsteps("idle");
+    }
+
+    // Update PUBG Over-the-Shoulder Camera FIRST so Crosshair Raycast uses up-to-date camera matrix!
+    if (this.phase === "victory") {
+      const orbitAngle = this.hero.yaw + Math.sin(this.elapsed * 0.9) * 0.7;
+      this.camDesiredTmp.set(
+        this.hero.pos.x + Math.sin(orbitAngle) * 3.8,
+        this.hero.pos.y + 2.1,
+        this.hero.pos.z + Math.cos(orbitAngle) * 3.8,
+      );
+      this.camTargetTmp.set(this.hero.pos.x, this.hero.pos.y + 1.15, this.hero.pos.z);
+      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 48, Math.min(1, dt * 6));
+      this.camera.updateProjectionMatrix();
+      this.camera.position.lerp(this.camDesiredTmp, Math.min(1, dt * 6));
+      this.camera.lookAt(this.camTargetTmp);
+    } else {
+      const isAds = isPlaying && this.input.aimingAds;
+      const targetFov = isAds ? 40 : gait === "run" ? 62 : 55;
+      if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+        this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 10));
+        this.camera.updateProjectionMatrix();
+      }
+
+      const shoulderHeight = this.isCrouching ? 1.14 : 1.56;
+      const shoulderRight = isAds ? 0.48 : 0.62;
+      const camDist = isAds ? 2.25 : 3.75;
+
+      const sinY = Math.sin(this.camYaw);
+      const cosY = Math.cos(this.camYaw);
+      const cosP = Math.cos(this.camPitch);
+      const sinP = Math.sin(this.camPitch);
+
+      const rightX = cosY;
+      const rightZ = -sinY;
+
+      const pivotX = this.hero.pos.x + rightX * shoulderRight;
+      const pivotY = this.hero.pos.y + shoulderHeight;
+      const pivotZ = this.hero.pos.z + rightZ * shoulderRight;
+
+      // Camera positioned behind + slightly above right shoulder
+      const desiredX = pivotX + sinY * cosP * camDist;
+      const desiredY = pivotY + sinP * camDist + 0.18;
+      const desiredZ = pivotZ + cosY * cosP * camDist;
+
+      // Prevent camera clipping under lunar crater ridges!
+      const minCamY = this.arena.getGroundHeight(desiredX, desiredZ) + 0.55;
+      this.camDesiredTmp.set(desiredX, Math.max(minCamY, desiredY), desiredZ);
+
+      if (this.cameraShake > 0) {
+        this.cameraShake = Math.max(0, this.cameraShake - dt * 2.2);
+        this.camDesiredTmp.x += (Math.random() - 0.5) * this.cameraShake;
+        this.camDesiredTmp.y += (Math.random() - 0.5) * this.cameraShake * 0.7;
+      }
+
+      this.camera.position.lerp(this.camDesiredTmp, Math.min(1, dt * 18));
+
+      // Look forward along camera ray past shoulder so center crosshair points cleanly downrange
+      this.camTargetTmp.set(
+        pivotX - sinY * cosP * 28,
+        pivotY - sinP * 28,
+        pivotZ - cosY * cosP * 28,
+      );
+      this.camera.lookAt(this.camTargetTmp);
+      this.camera.updateMatrixWorld(true);
+    }
+
+    // Compute exact 3D crosshair aim point down center of screen (NDC 0, 0)
+    const crosshairPoint = this.computeCrosshairTarget(this.aimTargetTmp);
+    this.hero.getMuzzleWorldPos(this.muzzleTmp, this.isCrouching);
+    this.aimDirTmp.subVectors(crosshairPoint, this.muzzleTmp).normalize();
+
+    if (isPlaying) {
       if (this.reloadTimer > 0) {
         this.reloadTimer -= dt;
         if (this.reloadTimer <= 0) {
@@ -402,14 +649,21 @@ export class ArenaEngine {
       }
 
       if (this.input.isFiring() && this.fireCooldown <= 0 && this.reloadTimer <= 0) {
-        this.fireActiveWeapon();
+        this.fireActiveWeapon(crosshairPoint);
       }
     }
 
-    // Update Hero animations & weapon hand placement
-    this.hero.update(dt, isMoving, this.phase === "gameover", this.phase === "victory");
+    // Update Hero animations & weapon aim placement
+    this.hero.update(
+      dt,
+      gait,
+      this.isCrouching,
+      this.phase === "gameover",
+      this.phase === "victory",
+      isPlaying ? this.aimDirTmp : undefined,
+    );
 
-    // Update Enemies (NPC 1, NPC 2, Level 1 Boss!)
+    // Update Enemies (NPC 1, NPC 2, Level 1 Boss)
     if (isPlaying) {
       this.enemies.update(
         dt,
@@ -426,6 +680,38 @@ export class ArenaEngine {
       );
     }
 
+    // Update Loot Drops (Medkit, Cash Bundle, Boss Treasure Chest!)
+    if (isPlaying) {
+      this.loot.update(dt, this.hero.pos, (evt, worldPos) => {
+        this.audio.playPickup(evt.kind);
+        this.pushToast(evt.kind, evt.label);
+        this.combatPool.spawnImpactBurst(
+          new THREE.Vector3(worldPos.x, worldPos.y + 0.6, worldPos.z),
+          evt.kind === "medkit" ? 0x35ff8d : evt.kind === "cash" ? 0x2ce6ff : 0xffd24d,
+          evt.kind === "chest" ? 20 : 8,
+        );
+
+        if (evt.kind === "medkit") {
+          this.hp = Math.min(this.maxHp, this.hp + evt.amount);
+        } else {
+          this.matchCash += evt.amount;
+          this.profile.cash += evt.amount;
+          saveProfile(this.profile);
+        }
+
+        // Claiming the Boss Treasure Chest triggers the Victory Celebration!
+        if (evt.kind === "chest" && this.awaitingBossChest) {
+          this.awaitingBossChest = false;
+          this.phase = "victory";
+          this.input.exitPointerLock();
+          this.input.clearAll();
+          this.audio.updateFootsteps("idle");
+          this.hero.triggerVictoryDance();
+        }
+        this.emitHud();
+      });
+    }
+
     // Update Object-Pooled Projectiles & Sparks
     this.combatPool.update(
       dt,
@@ -433,79 +719,101 @@ export class ArenaEngine {
       this.enemies.enemies,
       this.hero.pos,
       (enemyId, damage, hitPos, splashRadius) => {
+        this.hitmarkerTimer = 0.14;
         this.audio.playHitConfirm(false);
         this.enemies.applyDamage(enemyId, damage, hitPos, splashRadius, (killed) => {
-          this.kills += 1;
-          this.score += killed.scoreValue;
-          this.combatPool.spawnImpactBurst(
-            new THREE.Vector3(killed.pos.x, 1.2, killed.pos.z),
-            killed.isBoss ? 0xffc845 : 0x2ce6ff,
-            killed.isBoss ? 18 : 10,
-          );
-          if (killed.isBoss) {
-            this.cameraShake = Math.max(this.cameraShake, 0.35);
-            this.audio.playHitConfirm(true);
-          }
-          this.emitHud();
+          this.handleEnemyKilled(killed);
         });
       },
       (dmg) => this.damagePlayer(dmg),
     );
 
     // Wave progression check
-    if (isPlaying && this.enemies.getLivingCount() === 0) {
-      if (this.wave === 3 && !this.endlessMode) {
-        // Level 1 Boss defeated! Trigger Victory Dance!
-        this.phase = "victory";
-        this.hero.triggerVictoryDance();
-        this.input.clearAll();
-        this.emitHud();
-      } else {
-        this.waveDelayTimer += dt;
-        if (this.waveDelayTimer >= 1.4) {
-          this.waveDelayTimer = 0;
-          this.wave += 1;
-          this.hp = Math.min(this.maxHp, this.hp + 20);
-          const waveInfo = this.enemies.spawnWave(this.wave, this.hero.pos);
-          this.waveBanner = waveInfo.label;
-          this.emitHud();
+    if (isPlaying && this.enemies.getLivingCount() === 0 && !this.awaitingBossChest) {
+      this.waveDelayTimer += dt;
+      if (this.waveDelayTimer >= 1.5) {
+        this.waveDelayTimer = 0;
+        this.wave += 1;
+        if (this.wave > this.profile.bestWave) {
+          this.profile.bestWave = this.wave;
+          saveProfile(this.profile);
         }
+        const waveInfo = this.enemies.spawnWave(this.wave, this.hero.pos, this.arena);
+        this.waveBanner = waveInfo.label;
+        this.emitHud();
       }
     }
 
-    // Smooth third-person tactical camera follow + recoil/hit screen shake
-    if (this.phase === "victory") {
-      // Orbit showcase around REX doing Victory Dance!
-      const orbitAngle = this.hero.yaw + Math.sin(this.elapsed * 0.9) * 0.65;
-      this.camDesired.set(
-        this.hero.pos.x + Math.sin(orbitAngle) * 3.8,
-        2.15,
-        this.hero.pos.z + Math.cos(orbitAngle) * 3.8,
-      );
-      this.camTarget.set(this.hero.pos.x, 1.15, this.hero.pos.z);
-    } else {
-      this.camDesired.set(this.hero.pos.x, 9.2, this.hero.pos.z + 10.6);
-      this.camTarget.set(this.hero.pos.x, 1.1, this.hero.pos.z - 0.8);
-    }
-
-    if (this.cameraShake > 0) {
-      this.cameraShake = Math.max(0, this.cameraShake - dt * 1.8);
-      this.camDesired.x += (Math.random() - 0.5) * this.cameraShake;
-      this.camDesired.y += (Math.random() - 0.5) * this.cameraShake * 0.7;
-    }
-
-    this.camera.position.lerp(this.camDesired, Math.min(1, dt * 6.5));
-    this.camera.lookAt(this.camTarget);
-
-    // Periodic lightweight HUD sync (10 Hz)
+    // Periodic lightweight HUD sync (12 Hz)
     this.hudEmitAccum += dt;
-    if (this.hudEmitAccum >= 0.1) {
+    if (this.hudEmitAccum >= 0.085) {
       this.hudEmitAccum = 0;
       this.emitHud();
     }
   }
 
-  private fireActiveWeapon(): void {
+  private handleEnemyKilled(killed: EnemyManager["enemies"][number]): void {
+    this.kills += 1;
+    this.score += killed.scoreValue;
+    this.profile.totalKills += 1;
+
+    this.combatPool.spawnImpactBurst(
+      new THREE.Vector3(killed.pos.x, killed.pos.y + 1.2, killed.pos.z),
+      killed.isBoss ? 0xffc845 : 0x2ce6ff,
+      killed.isBoss ? 22 : 10,
+    );
+
+    if (killed.isBoss) {
+      this.profile.bossesDefeated += 1;
+      this.cameraShake = Math.max(this.cameraShake, 0.38);
+      this.audio.playHitConfirm(true);
+      this.loot.spawnBossTreasureChest(killed.pos, this.arena);
+      if (!this.endlessMode) {
+        this.awaitingBossChest = true;
+        this.waveBanner = "BOSS DEFEATED! LOOT THE TREASURE CHEST!";
+      } else {
+        this.pushToast("chest", "BOSS CHEST DROPPED!");
+      }
+    } else {
+      // NPCs drop Medkits and Cash Bundles!
+      this.loot.spawnNpcDrops(killed.pos, this.arena, this.hp / this.maxHp);
+    }
+
+    saveProfile(this.profile);
+    this.emitHud();
+  }
+
+  /** Cast a center-screen crosshair ray to find the exact 3D point under the player's PUBG crosshair */
+  private computeCrosshairTarget(out: THREE.Vector3): THREE.Vector3 {
+    this.raycaster.setFromCamera(this.centerNdc, this.camera);
+    const ray = this.raycaster.ray;
+
+    let bestDist = 65;
+
+    // 1. Check living enemies first (generous chest bounding spheres for responsive crosshair shooting!)
+    for (const e of this.enemies.enemies) {
+      if (!e.alive) continue;
+      const center = new THREE.Vector3(e.pos.x, e.pos.y + e.height * 0.56, e.pos.z);
+      const toCenter = center.clone().sub(ray.origin);
+      const proj = toCenter.dot(ray.direction);
+      if (proj < 1.5 || proj > bestDist) continue;
+      const perpSq = toCenter.lengthSq() - proj * proj;
+      const hitR = e.radius * 1.15;
+      if (perpSq <= hitR * hitR) {
+        bestDist = proj;
+      }
+    }
+
+    // 2. Check Moon terrain & cover blocks
+    const envHits = this.raycaster.intersectObjects(this.arena.raycastMeshes, false);
+    if (envHits.length > 0 && envHits[0].distance > 2.2 && envHits[0].distance < bestDist) {
+      bestDist = envHits[0].distance;
+    }
+
+    return out.copy(ray.origin).addScaledVector(ray.direction, bestDist);
+  }
+
+  private fireActiveWeapon(crosshairPoint: THREE.Vector3): void {
     const def = WEAPON_BY_ID[this.activeWeaponId];
     if (def.magSize > 0) {
       const cur = this.ammoByWeapon.get(def.id) ?? 0;
@@ -515,28 +823,26 @@ export class ArenaEngine {
       }
       this.ammoByWeapon.set(def.id, cur - 1);
       if (cur - 1 <= 0) {
-        // Trigger auto-reload cleanly right after last shot!
         this.reloadTimer = def.reloadTime;
       }
     }
 
     this.fireCooldown = 1 / def.fireRate;
-    this.hero.triggerShoot(def);
+    this.recoilSpread = Math.min(1, this.recoilSpread + (def.fireStyle === "shotgun" ? 0.55 : 0.22));
+    this.hero.triggerShoot(def, this.isCrouching);
     this.audio.unlock();
     this.audio.playWeaponFire(def.id);
     this.cameraShake = Math.max(
       this.cameraShake,
-      def.fireStyle === "sniper" || def.fireStyle === "shotgun" ? 0.22 : 0.08,
+      def.fireStyle === "sniper" || def.fireStyle === "shotgun" ? 0.16 : 0.055,
     );
 
-    const muzzle = this.hero.getMuzzleWorldPos(this.muzzleTmp);
-    const baseYaw = this.hero.yaw;
+    const muzzle = this.hero.getMuzzleWorldPos(this.muzzleTmp, this.isCrouching);
 
     if (def.fireStyle === "melee") {
-      // Sweeping Crimson Claymore cleave hits all enemies in forward cone + sends a short shock arc!
-      this.combatPool.spawnSlashWave(this.hero.pos, baseYaw, def.colorHex, 1.35);
-      const fwdX = Math.sin(baseYaw);
-      const fwdZ = Math.cos(baseYaw);
+      this.combatPool.spawnSlashWave(this.hero.pos, this.hero.yaw, def.colorHex, 1.35);
+      const fwdX = Math.sin(this.hero.yaw);
+      const fwdZ = Math.cos(this.hero.yaw);
       for (const e of this.enemies.enemies) {
         if (!e.alive) continue;
         const dx = e.pos.x - this.hero.pos.x;
@@ -544,17 +850,10 @@ export class ArenaEngine {
         const dist = Math.hypot(dx, dz);
         if (dist <= def.range + e.radius) {
           const dot = dist > 0.01 ? (dx * fwdX + dz * fwdZ) / dist : 1;
-          if (dot > 0.15 || dist < 1.8) {
-            this.enemies.applyDamage(e.id, def.damage, e.pos, 0, (killed) => {
-              this.kills += 1;
-              this.score += killed.scoreValue;
-              this.combatPool.spawnImpactBurst(
-                new THREE.Vector3(killed.pos.x, 1.2, killed.pos.z),
-                def.colorHex,
-                12,
-              );
-            });
-            this.combatPool.spawnImpactBurst(new THREE.Vector3(e.pos.x, 1.15, e.pos.z), def.colorHex, 7);
+          if (dot > 0.1 || dist < 2.0) {
+            this.hitmarkerTimer = 0.14;
+            this.enemies.applyDamage(e.id, def.damage, e.pos, 0, (killed) => this.handleEnemyKilled(killed));
+            this.combatPool.spawnImpactBurst(new THREE.Vector3(e.pos.x, e.pos.y + 1.15, e.pos.z), def.colorHex, 8);
           }
         }
       }
@@ -564,15 +863,25 @@ export class ArenaEngine {
 
     this.combatPool.triggerMuzzleFlash(muzzle, def.colorHex);
 
+    // Compute accurate 3D shot vector from muzzle -> crosshair world target
+    const baseDir = this.aimDirTmp.subVectors(crosshairPoint, muzzle).normalize();
+    // Crouch & ADS tighten weapon spread just like PUBG!
+    const stanceSpreadMult = (this.isCrouching ? 0.65 : 1.0) * (this.input.aimingAds ? 0.55 : 1.0);
+
     for (let i = 0; i < def.pellets; i++) {
-      const spread = (Math.random() - 0.5) * def.spreadRad * 2;
-      const yaw = baseYaw + spread;
-      this.shotDirTmp.set(Math.sin(yaw), 0, Math.cos(yaw));
+      const spread = def.spreadRad * stanceSpreadMult;
+      const dir = baseDir.clone();
+      if (spread > 0) {
+        dir.x += (Math.random() - 0.5) * spread * 2;
+        dir.y += (Math.random() - 0.5) * spread * 1.4;
+        dir.z += (Math.random() - 0.5) * spread * 2;
+        dir.normalize();
+      }
       this.combatPool.spawnProjectile({
         fromPlayer: true,
         style: def.fireStyle,
         origin: muzzle,
-        direction: this.shotDirTmp,
+        direction: dir,
         speed: def.projectileSpeed,
         damage: def.damage,
         range: def.range,
@@ -591,19 +900,25 @@ export class ArenaEngine {
   private damagePlayer(amount: number): void {
     if (this.phase !== "playing") return;
     this.hp = Math.max(0, this.hp - amount);
-    this.cameraShake = Math.max(this.cameraShake, 0.28);
+    this.cameraShake = Math.max(this.cameraShake, 0.24);
     this.hero.triggerHit();
     this.audio.playPlayerHurt();
     if (this.hp <= 0) {
       this.phase = "gameover";
-      this.hero.triggerDeath();
+      this.input.exitPointerLock();
       this.input.clearAll();
+      this.audio.updateFootsteps("idle");
+      this.hero.triggerDeath();
     }
     this.emitHud();
   }
 
   private emitHud(): void {
     const def = WEAPON_BY_ID[this.activeWeaponId];
+    const baseSpread = this.stance === "sprint" ? 18 : this.stance === "crouch" ? 6 : 11;
+    const adsReduce = this.input.aimingAds ? 0.5 : 1;
+    const crosshairSpread = Math.round((baseSpread + this.recoilSpread * 16) * adsReduce);
+
     this.onHudChange({
       phase: this.phase,
       loadProgress: this.loadProgress,
@@ -612,6 +927,12 @@ export class ArenaEngine {
       maxHp: this.maxHp,
       score: this.score,
       kills: this.kills,
+      matchCash: this.matchCash,
+      lobbyProfile: { ...this.profile },
+      settings: {
+        ...this.settings,
+        keybinds: { ...this.settings.keybinds },
+      },
       wave: this.wave,
       waveBanner: this.waveBanner,
       enemiesLeft: this.enemies.getLivingCount(),
@@ -622,7 +943,12 @@ export class ArenaEngine {
       ammo: this.ammoByWeapon.get(def.id) ?? def.magSize,
       magSize: def.magSize,
       reloading: this.reloadTimer > 0,
-      muted: this.audio.isMuted(),
+      stance: this.stance,
+      adsActive: this.input.aimingAds,
+      cursorLocked: this.cursorLocked,
+      crosshairSpread,
+      hitmarkerActive: this.hitmarkerTimer > 0,
+      toasts: this.toasts.map(({ id, kind, label }) => ({ id, kind, label })),
       boss: this.enemies.getBossHudState(),
       endlessMode: this.endlessMode,
     });
@@ -634,12 +960,11 @@ export class ArenaEngine {
     this.resizeObserver.disconnect();
     this.input.dispose();
     this.audio.dispose();
+    this.loot.dispose();
     this.combatPool.dispose();
     this.enemies.dispose();
     this.hero.dispose();
     this.arena.dispose();
-    this.aimRing.geometry.dispose();
-    (this.aimRing.material as THREE.Material).dispose();
     this.renderer.dispose();
     this.container.replaceChildren();
   }

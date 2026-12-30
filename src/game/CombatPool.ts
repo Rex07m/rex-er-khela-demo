@@ -146,7 +146,7 @@ export class CombatPool {
     slot.active = true;
     slot.life = 0;
     slot.maxLife = 0.24;
-    slot.mesh.position.set(origin.x, 1.05, origin.z);
+    slot.mesh.position.set(origin.x, origin.y + 1.05, origin.z);
     slot.mesh.rotation.set(-Math.PI / 2, 0, yaw - Math.PI / 2);
     slot.mesh.scale.setScalar(radiusScale);
     const mat = slot.mesh.material as THREE.MeshBasicMaterial;
@@ -274,8 +274,12 @@ export class CombatPool {
           if (!e.alive) continue;
           const dx = p.pos.x - e.pos.x;
           const dz = p.pos.z - e.pos.z;
-          const hitR = e.radius + (p.style === "staff_orb" ? 0.42 : 0.24);
-          if (dx * dx + dz * dz <= hitR * hitR && p.pos.y >= 0.05 && p.pos.y <= e.height + 0.3) {
+          const hitR = e.radius + (p.style === "staff_orb" ? 0.48 : 0.28);
+          if (
+            dx * dx + dz * dz <= hitR * hitR &&
+            p.pos.y >= e.pos.y - 0.15 &&
+            p.pos.y <= e.pos.y + e.height + 0.35
+          ) {
             onEnemyHit(e.id, p.damage, p.pos, p.splashRadius, colorHex);
             this.spawnImpactBurst(p.pos, colorHex, p.style === "sniper" || p.style === "staff_orb" ? 10 : 6);
             // Sniper rails pierce cleanly through soft targets!
@@ -290,11 +294,11 @@ export class CombatPool {
           p.mesh.visible = false;
         }
       } else {
-        // Enemy bolt / boss orb vs REX
+        // Enemy bolt / boss orb vs REX (respecting Moon crater terrain elevation)
         const dx = p.pos.x - playerPos.x;
         const dz = p.pos.z - playerPos.z;
-        const hitR = p.style === "boss_orb" ? 0.85 : 0.62;
-        if (dx * dx + dz * dz <= hitR * hitR) {
+        const hitR = p.style === "boss_orb" ? 0.85 : 0.65;
+        if (dx * dx + dz * dz <= hitR * hitR && Math.abs(p.pos.y - (playerPos.y + 1.1)) <= 1.25) {
           onPlayerHit(p.damage, p.pos);
           this.spawnImpactBurst(p.pos, 0xff2a42, 7);
           p.active = false;

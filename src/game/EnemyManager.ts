@@ -125,13 +125,13 @@ export class EnemyManager {
     );
   }
 
-  spawnWave(waveNumber: number, playerPos: THREE.Vector3): { label: string; isBossWave: boolean } {
+  spawnWave(waveNumber: number, playerPos: THREE.Vector3, arena: ArenaEnvironment): { label: string; isBossWave: boolean } {
     const spawnList: EnemyArchetype[] = [];
     let label = `WAVE ${waveNumber}`;
     let isBossWave = false;
 
     if (waveNumber === 1) {
-      label = "WAVE 1 · TROOPERS & FROST SCOUT";
+      label = "WAVE 1 · LUNAR TROOPERS & FROST SCOUT";
       spawnList.push("npc_1", "npc_1", "npc_2");
     } else if (waveNumber === 2) {
       label = "WAVE 2 · FROST VANGUARD";
@@ -141,7 +141,7 @@ export class EnemyManager {
       isBossWave = true;
       spawnList.push("boss_level_1", "npc_1", "npc_2");
     } else {
-      label = `WAVE ${waveNumber} · ARENA ASSAULT`;
+      label = `WAVE ${waveNumber} · LUNAR ASSAULT`;
       const count = Math.min(7, 3 + Math.floor(waveNumber * 0.7));
       for (let i = 0; i < count; i++) {
         spawnList.push(i % 2 === 0 ? "npc_1" : "npc_2");
@@ -153,29 +153,29 @@ export class EnemyManager {
 
     spawnList.forEach((type, idx) => {
       const angle = (idx / Math.max(total, 1)) * Math.PI * 2 + Math.random() * 0.35;
-      const dist = type === "boss_level_1" ? 15.5 : 13.5 + (idx % 2) * 3.2;
+      const dist = type === "boss_level_1" ? 19.0 : 16.0 + (idx % 2) * 4.5;
       let sx = Math.cos(angle) * dist;
       let sz = Math.sin(angle) * dist;
-      // Ensure spawn is safely far from REX
-      if (Math.hypot(sx - playerPos.x, sz - playerPos.z) < 9.5) {
+      if (Math.hypot(sx - playerPos.x, sz - playerPos.z) < 11.5) {
         sx = -playerPos.x * 0.85;
         sz = -playerPos.z * 0.85;
       }
-      sx = Math.max(-18.5, Math.min(18.5, sx));
-      sz = Math.max(-18.5, Math.min(18.5, sz));
-      this.spawnOne(type, sx, sz, hpScale);
+      sx = Math.max(-23.5, Math.min(23.5, sx));
+      sz = Math.max(-23.5, Math.min(23.5, sz));
+      const sy = arena.getGroundHeight(sx, sz);
+      this.spawnOne(type, sx, sy, sz, hpScale);
     });
 
     return { label, isBossWave };
   }
 
-  private spawnOne(type: EnemyArchetype, x: number, z: number, hpScale: number): void {
+  private spawnOne(type: EnemyArchetype, x: number, y: number, z: number, hpScale: number): void {
     const tpl = this.templates.get(type);
     if (!tpl) return;
     const cfg = ARCHETYPE_CONFIG[type];
 
     const root = new THREE.Group();
-    root.position.set(x, 0, z);
+    root.position.set(x, y, z);
 
     const clonedModel = SkeletonUtils.clone(tpl.scene);
     const materials: THREE.MeshStandardMaterial[] = [];
@@ -241,7 +241,7 @@ export class EnemyManager {
       type,
       displayName: cfg.name,
       isBoss: cfg.isBoss,
-      pos: new THREE.Vector3(x, 0, z),
+      pos: new THREE.Vector3(x, y, z),
       radius: cfg.radius,
       height: cfg.height,
       alive: true,
@@ -442,19 +442,24 @@ export class EnemyManager {
         e.pos.x += moveX * e.speed * dt;
         e.pos.z += moveZ * e.speed * dt;
 
-        if (e.attackTimer <= 0 && dist < 21) {
+        if (e.attackTimer <= 0 && dist < 24) {
           e.attackTimer = e.attackCooldown + Math.random() * 0.35;
           this.playEnemyAnim(e, "attack", true);
           onEnemyShoot?.(false);
-          this.tmpVec.set(e.pos.x + nx * 0.7, 1.32, e.pos.z + nz * 0.7);
+          this.tmpVec.set(e.pos.x + nx * 0.7, e.pos.y + 1.32, e.pos.z + nz * 0.7);
+          const aimVec = new THREE.Vector3(
+            playerPos.x - this.tmpVec.x,
+            playerPos.y + 1.12 - this.tmpVec.y,
+            playerPos.z - this.tmpVec.z,
+          ).normalize();
           combatPool.spawnProjectile({
             fromPlayer: false,
             style: "enemy_bolt",
             origin: this.tmpVec,
-            direction: new THREE.Vector3(nx, 0, nz),
-            speed: 17,
+            direction: aimVec,
+            speed: 17.5,
             damage: 9,
-            range: 25,
+            range: 28,
             splashRadius: 0,
             colorHex: 0xff3b5c,
           });
@@ -500,17 +505,18 @@ export class EnemyManager {
             // 5-orb fan spread from Shadow Boss chest reactor!
             const baseYaw = Math.atan2(nx, nz);
             const spreadAngles = [-0.36, -0.18, 0, 0.18, 0.36];
+            const dyAim = (playerPos.y + 1.15 - (e.pos.y + 1.75)) / Math.max(dist, 3);
             for (const offset of spreadAngles) {
               const a = baseYaw + offset;
-              this.tmpVec.set(e.pos.x + Math.sin(a) * 1.1, 1.75, e.pos.z + Math.cos(a) * 1.1);
+              this.tmpVec.set(e.pos.x + Math.sin(a) * 1.1, e.pos.y + 1.75, e.pos.z + Math.cos(a) * 1.1);
               combatPool.spawnProjectile({
                 fromPlayer: false,
                 style: "boss_orb",
                 origin: this.tmpVec,
-                direction: new THREE.Vector3(Math.sin(a), -0.04, Math.cos(a)),
-                speed: 14.5,
+                direction: new THREE.Vector3(Math.sin(a), dyAim, Math.cos(a)).normalize(),
+                speed: 15,
                 damage: 12,
-                range: 29,
+                range: 34,
                 splashRadius: 0,
                 colorHex: 0xb85cff,
               });
@@ -535,7 +541,7 @@ export class EnemyManager {
       }
 
       arena.resolveMovement(e.pos, e.radius);
-      e.root.position.set(e.pos.x, 0, e.pos.z);
+      e.root.position.set(e.pos.x, e.pos.y, e.pos.z);
     }
   }
 
