@@ -101,9 +101,17 @@ export class ArenaEngine {
   private activeWeaponId: WeaponId = this.profile.selectedPrimary;
   private readonly ammoByWeapon = new Map<WeaponId, number>();
 
-  // PUBG Over-the-Shoulder 3rd-Person Camera + Lunar Jump Physics
+  // PUBG Over-the-Shoulder 3rd-Person Camera + Smooth Inertia & Lunar Jump Physics
   private camYaw = 0;
   private camPitch = 0.14;
+  private targetCamYaw = 0;
+  private targetCamPitch = 0.14;
+  private smoothShoulderY = 1.56;
+  private smoothCamDist = 3.75;
+  private smoothShoulderRight = 0.62;
+  private velX = 0;
+  private velZ = 0;
+  private smoothYawVelocity = 0;
   private isCrouching = false;
   private isGrounded = true;
   private verticalVel = 0;
@@ -208,7 +216,7 @@ export class ArenaEngine {
 
   private async bootstrap(): Promise<void> {
     try {
-      this.loadStatus = "Loading REX 3D Character (19 animations)...";
+      this.loadStatus = "Loading REX 3D Character (40 animations)...";
       this.emitHud();
       await this.hero.load((pct) => {
         if (this.disposed) return;
@@ -257,6 +265,10 @@ export class ArenaEngine {
     this.isCrouching = false;
     this.isGrounded = true;
     this.verticalVel = 0;
+    this.velX = 0;
+    this.velZ = 0;
+    this.smoothYawVelocity = 0;
+    this.smoothShoulderY = 1.56;
     this.stance = "stand";
     this.awaitingBossChest = false;
     this.arena.setLobbySpotlightEnabled(true);
@@ -320,6 +332,10 @@ export class ArenaEngine {
     this.isCrouching = false;
     this.isGrounded = true;
     this.verticalVel = 0;
+    this.velX = 0;
+    this.velZ = 0;
+    this.smoothYawVelocity = 0;
+    this.smoothShoulderY = 1.56;
     this.stance = "stand";
     this.toasts.length = 0;
 
@@ -335,6 +351,14 @@ export class ArenaEngine {
     const sy = this.arena.getGroundHeight(0, 12);
     this.camYaw = 0;
     this.camPitch = 0.14;
+    this.targetCamYaw = 0;
+    this.targetCamPitch = 0.14;
+    this.velX = 0;
+    this.velZ = 0;
+    this.smoothYawVelocity = 0;
+    this.smoothShoulderY = 1.56;
+    this.smoothCamDist = 3.75;
+    this.smoothShoulderRight = 0.62;
     this.activeSlot = "primary";
     this.activeWeaponId = this.primaryWeaponId;
     this.hero.reset(0, sy, 12, Math.PI);
@@ -367,6 +391,12 @@ export class ArenaEngine {
     const sy = this.arena.getGroundHeight(0, 12);
     this.camYaw = 0;
     this.camPitch = 0.12;
+    this.targetCamYaw = 0;
+    this.targetCamPitch = 0.12;
+    this.velX = 0;
+    this.velZ = 0;
+    this.smoothYawVelocity = 0;
+    this.smoothShoulderY = 1.56;
     this.hero.reset(0, sy, 12, Math.PI);
     void this.hero.equipWeapon(this.activeWeaponId, true);
 
@@ -542,7 +572,22 @@ export class ArenaEngine {
       const padY = this.arena.getLobbyPadTopY();
       this.hero.pos.set(0, padY, 0);
       this.hero.yaw = 0.22 + Math.sin(this.elapsed * 0.42) * 0.28;
-      this.hero.update(dt, "idle", false, false, false, false, true);
+      this.hero.update({
+        dt,
+        gait: "idle",
+        horizontalSpeed: 0,
+        localFwd: 0,
+        localRight: 0,
+        yawVelocity: 0,
+        camPitch: 0,
+        isCrouching: false,
+        isSprinting: false,
+        isAds: false,
+        isAirborne: false,
+        isDead: false,
+        isVictory: false,
+        isLobby: true,
+      });
 
       const camSwayX = Math.sin(this.elapsed * 0.35) * 0.25;
       this.camDesiredTmp.set(0.62 + camSwayX, padY + 1.32, 3.45);
@@ -559,44 +604,90 @@ export class ArenaEngine {
     // 2. PLAYING / VICTORY / GAMEOVER SIMULATION
     const isPlaying = this.phase === "playing";
     let gait: MovementGait = "idle";
+    let horizontalSpeed = 0;
+    let moveLocalFwd = 0;
+    let moveLocalRight = 0;
+    let wantsSprint = false;
+    const isAdsNow = isPlaying && this.input.aimingAds;
 
     if (isPlaying) {
       const { dx, dy } = this.input.consumeLookDelta();
-      this.camYaw -= dx * 0.0028;
-      this.camPitch = Math.max(-0.42, Math.min(0.68, this.camPitch + dy * 0.0024));
+      this.targetCamYaw -= dx * 0.0028;
+      this.targetCamPitch = Math.max(-0.42, Math.min(0.68, this.targetCamPitch + dy * 0.0024));
+
+      // Silky camera look damping (eliminates raw mouse step stutter while staying razor-responsive!)
+      const lookSmooth = 1 - Math.exp(-dt * 30);
+      const prevCamYaw = this.camYaw;
+      this.camYaw += (this.targetCamYaw - this.camYaw) * lookSmooth;
+      this.camPitch += (this.targetCamPitch - this.camPitch) * lookSmooth;
 
       const localMove = this.input.getLocalMove();
-      const moving = Math.hypot(localMove.forward, localMove.right) > 0.05;
-      const wantsSprint = this.input.isSprinting() && localMove.forward > 0.2 && !this.input.aimingAds;
+      const inputLen = Math.hypot(localMove.forward, localMove.right);
+      const hasMoveInput = inputLen > 0.05;
+      wantsSprint = this.input.isSprinting() && localMove.forward > 0.2 && !isAdsNow;
 
       if (wantsSprint && this.isCrouching) {
         this.isCrouching = false;
       }
 
-      if (moving && this.isGrounded) {
-        gait = this.isCrouching ? "crouch" : wantsSprint ? "run" : "walk";
-      } else {
-        gait = "idle";
+      // Animation-calibrated world speeds matching exact Mixamo stride speeds measured in Blender!
+      const activeMode = WEAPON_BY_ID[this.activeWeaponId].handMode;
+      const isBow = activeMode === "left_bow";
+      const backpedalScale = localMove.forward < -0.25 ? 0.82 : 1.0;
+
+      let targetSpeed = 0;
+      if (hasMoveInput) {
+        if (this.isCrouching) {
+          // Matches `crouch_walk_*` (1.84 m/s) & `bow_crouch_walk_*` (1.36–1.59 m/s) 1:1!
+          targetSpeed = (isBow ? 1.52 : 1.78) * backpedalScale;
+        } else if (isAdsNow) {
+          // Matches precision `walk` / `walk_back` (0.89–1.06 m/s) cleanly!
+          targetSpeed = 1.28;
+        } else if (wantsSprint) {
+          // Matches `run_sprint` (4.31 m/s), `sword_run` (3.89 m/s), `bow_run` (3.24 m/s)!
+          targetSpeed = isBow ? 4.15 : 4.6;
+        } else {
+          // Matches tactical walk/jog `run` (2.82 m/s), `bow_run`, `sword_run`!
+          targetSpeed = (isBow ? 2.65 : 2.82) * backpedalScale;
+        }
       }
-      this.stance = !this.isGrounded ? "jump" : this.isCrouching ? "crouch" : gait === "run" ? "sprint" : "stand";
 
       const fwdX = -Math.sin(this.camYaw);
       const fwdZ = -Math.cos(this.camYaw);
       const rightX = Math.cos(this.camYaw);
       const rightZ = -Math.sin(this.camYaw);
 
-      const moveSpeed = !this.isGrounded
-        ? wantsSprint
-          ? 7.2
-          : 5.2
-        : gait === "run"
-          ? 8.3
-          : gait === "crouch"
-            ? 2.85
-            : 5.05;
+      const desiredVelX = (fwdX * localMove.forward + rightX * localMove.right) * targetSpeed;
+      const desiredVelZ = (fwdZ * localMove.forward + rightZ * localMove.right) * targetSpeed;
 
-      this.hero.pos.x += (fwdX * localMove.forward + rightX * localMove.right) * moveSpeed * dt;
-      this.hero.pos.z += (fwdZ * localMove.forward + rightZ * localMove.right) * moveSpeed * dt;
+      // Smooth exponential acceleration & deceleration inertia (ground vs lunar air control!)
+      const accelRate = !this.isGrounded ? 4.8 : hasMoveInput ? 13.5 : 12.0;
+      const velAlpha = 1 - Math.exp(-dt * accelRate);
+      this.velX += (desiredVelX - this.velX) * velAlpha;
+      this.velZ += (desiredVelZ - this.velZ) * velAlpha;
+
+      horizontalSpeed = Math.hypot(this.velX, this.velZ);
+      if (horizontalSpeed < 0.03 && !hasMoveInput) {
+        this.velX = 0;
+        this.velZ = 0;
+        horizontalSpeed = 0;
+      }
+
+      // Project actual smoothed velocity onto REX's camera-forward/right basis for directional animations!
+      if (horizontalSpeed > 0.05) {
+        moveLocalFwd = (this.velX * fwdX + this.velZ * fwdZ) / horizontalSpeed;
+        moveLocalRight = (this.velX * rightX + this.velZ * rightZ) / horizontalSpeed;
+      }
+
+      if (horizontalSpeed > 0.2 && this.isGrounded) {
+        gait = this.isCrouching ? "crouch" : wantsSprint && horizontalSpeed > 3.35 ? "run" : "walk";
+      } else {
+        gait = "idle";
+      }
+      this.stance = !this.isGrounded ? "jump" : this.isCrouching ? "crouch" : gait === "run" ? "sprint" : "stand";
+
+      this.hero.pos.x += this.velX * dt;
+      this.hero.pos.z += this.velZ * dt;
       this.arena.resolveHorizontalMovement(this.hero.pos, 0.56);
 
       // Real Lunar Jump Physics & Grounding!
@@ -614,12 +705,20 @@ export class ArenaEngine {
         this.hero.pos.y = groundY;
       }
 
-      // Align REX smoothly with camera forward (PUBG tactical over-the-shoulder aiming!)
+      // Align REX smoothly with camera forward + measure smooth yaw velocity for in-place turn clips!
       const aimForwardYaw = Math.atan2(fwdX, fwdZ);
       let diff = aimForwardYaw - this.hero.yaw;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      this.hero.yaw += diff * Math.min(1, dt * 16);
+      const yawTurnStep = diff * (1 - Math.exp(-dt * 14));
+      this.hero.yaw += yawTurnStep;
+
+      const instYawRate = (this.camYaw - prevCamYaw) / Math.max(dt, 0.001);
+      this.smoothYawVelocity = THREE.MathUtils.lerp(
+        this.smoothYawVelocity,
+        THREE.MathUtils.clamp(instYawRate, -6, 6),
+        1 - Math.exp(-dt * 12),
+      );
 
       this.audio.updateFootsteps(this.isGrounded ? gait : "idle");
 
@@ -637,10 +736,13 @@ export class ArenaEngine {
         this.lavaTickTimer = 0.15;
       }
     } else {
+      this.velX = 0;
+      this.velZ = 0;
+      this.smoothYawVelocity = 0;
       this.audio.updateFootsteps("idle");
     }
 
-    // Update PUBG Over-the-Shoulder Camera FIRST
+    // Update PUBG Over-the-Shoulder Camera FIRST (with smooth crouch height & ADS shoulder damping!)
     if (this.phase === "victory") {
       const orbitAngle = this.hero.yaw + Math.sin(this.elapsed * 0.9) * 0.7;
       this.camDesiredTmp.set(
@@ -656,16 +758,28 @@ export class ArenaEngine {
       this.camera.position.lerp(this.camDesiredTmp, Math.min(1, dt * 6));
       this.camera.lookAt(this.camTargetTmp);
     } else {
-      const isAds = isPlaying && this.input.aimingAds;
-      const targetFov = isAds ? 40 : gait === "run" ? 61 : 54;
+      const targetFov = isAdsNow ? 40 : gait === "run" ? 60 : 54;
       if (Math.abs(this.camera.fov - targetFov) > 0.05) {
-        this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 10));
+        this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, 1 - Math.exp(-dt * 10));
         this.camera.updateProjectionMatrix();
       }
 
-      const shoulderHeight = this.isCrouching ? 1.14 : 1.56;
-      const shoulderRight = isAds ? 0.48 : 0.62;
-      const camDist = isAds ? 2.25 : 3.75;
+      const camSmooth = 1 - Math.exp(-dt * 10);
+      this.smoothShoulderY = THREE.MathUtils.lerp(
+        this.smoothShoulderY,
+        this.isCrouching ? 1.1 : 1.56,
+        camSmooth,
+      );
+      this.smoothShoulderRight = THREE.MathUtils.lerp(
+        this.smoothShoulderRight,
+        isAdsNow ? 0.48 : 0.62,
+        camSmooth,
+      );
+      this.smoothCamDist = THREE.MathUtils.lerp(
+        this.smoothCamDist,
+        isAdsNow ? 2.25 : 3.75,
+        camSmooth,
+      );
 
       const sinY = Math.sin(this.camYaw);
       const cosY = Math.cos(this.camYaw);
@@ -675,13 +789,13 @@ export class ArenaEngine {
       const rightX = cosY;
       const rightZ = -sinY;
 
-      const pivotX = this.hero.pos.x + rightX * shoulderRight;
-      const pivotY = this.hero.pos.y + shoulderHeight;
-      const pivotZ = this.hero.pos.z + rightZ * shoulderRight;
+      const pivotX = this.hero.pos.x + rightX * this.smoothShoulderRight;
+      const pivotY = this.hero.pos.y + this.smoothShoulderY;
+      const pivotZ = this.hero.pos.z + rightZ * this.smoothShoulderRight;
 
-      const desiredX = pivotX + sinY * cosP * camDist;
-      const desiredY = pivotY + sinP * camDist + 0.18;
-      const desiredZ = pivotZ + cosY * cosP * camDist;
+      const desiredX = pivotX + sinY * cosP * this.smoothCamDist;
+      const desiredY = pivotY + sinP * this.smoothCamDist + 0.16;
+      const desiredZ = pivotZ + cosY * cosP * this.smoothCamDist;
 
       const minCamY = this.arena.getGroundHeight(desiredX, desiredZ) + 0.55;
       this.camDesiredTmp.set(desiredX, Math.max(minCamY, desiredY), desiredZ);
@@ -692,7 +806,7 @@ export class ArenaEngine {
         this.camDesiredTmp.y += (Math.random() - 0.5) * this.cameraShake * 0.7;
       }
 
-      this.camera.position.lerp(this.camDesiredTmp, Math.min(1, dt * 18));
+      this.camera.position.lerp(this.camDesiredTmp, 1 - Math.exp(-dt * 20));
       this.camTargetTmp.set(
         pivotX - sinY * cosP * 28,
         pivotY - sinP * 28,
@@ -725,16 +839,23 @@ export class ArenaEngine {
       }
     }
 
-    this.hero.update(
+    this.hero.update({
       dt,
       gait,
-      this.isCrouching,
-      !this.isGrounded,
-      this.phase === "gameover",
-      this.phase === "victory",
-      false,
-      isPlaying ? this.aimDirTmp : undefined,
-    );
+      horizontalSpeed,
+      localFwd: moveLocalFwd,
+      localRight: moveLocalRight,
+      yawVelocity: this.smoothYawVelocity,
+      camPitch: this.camPitch,
+      isCrouching: this.isCrouching,
+      isSprinting: wantsSprint,
+      isAds: isAdsNow,
+      isAirborne: !this.isGrounded,
+      isDead: this.phase === "gameover",
+      isVictory: this.phase === "victory",
+      isLobby: false,
+      aimDirWorld: isPlaying ? this.aimDirTmp : undefined,
+    });
 
     if (isPlaying) {
       this.enemies.update(

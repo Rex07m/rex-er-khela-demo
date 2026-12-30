@@ -1,36 +1,41 @@
 """
-REX ER KHELA v2 — Leak-Proof Master Character & 19-Animation Combiner (`public/models/hero.glb`)
+REX ER KHELA v2 — Master 38-Animation Combiner, Stride Speed Analyzer & Weapon-Grip Calibrator
 
-ROOT-CAUSE BUG FIX:
-  Previously, exporting with `export_animation_mode='NLA_TRACKS'` while ALL NLA tracks were unmuted
-  caused Blender 5.3's glTF exporter to evaluate ALL tracks simultaneously — blending `death` into
-  `idle`, making REX automatically collapse/fall in the Lobby!
+Bakes:
+  - All 19 original clips (`idle`, `orc_idle`, `walk`, `run`, `crouch`, `shoot`, `reload`, `hit`, `death`,
+    `dance`, `sword_idle`, `sword_run`, `sword_crouch`, `sword_slash`, `staff_idle`, `staff_slash`,
+    `jump_rifle`, `jump_melee`, `jump_free`)
+  - All 15 newly uploaded pack2 clips (`bow_aim_idle`, `bow_draw`, `bow_recoil`, `bow_run`,
+    `bow_crouch_walk_fwd`, `bow_crouch_walk_back`, `bow_crouch_walk_left`,
+    `bow_crouch_turn_left`, `bow_crouch_turn_right`, `crouch_idle`, `crouch_walk_fwd`,
+    `crouch_walk_fwd_left`, `crouch_walk_back_right`, `turn_left`, `turn_right`)
+  - Plus 4 directional standing clips (`walk_back`, `run_back`, `strafe_left`, `strafe_right`)
 
-FIX:
-  1. Keep ALL NLA tracks removed / empty and export strictly via `export_animation_mode='ACTIONS'`
-     (with `export_action_filter=False`, `export_force_sampling=True`, `export_sampling_rate=2` at 60fps
-     -> clean 30fps samples keeping hero.glb compact < 4.5 MB even with 19 clips!).
-  2. Auto-detect each FBX file's native `TimeMode` (30fps vs 60fps) cleanly via `io_scene_fbx.parse_fbx`
-     and normalize every clip to the 60fps timeline before exporting.
-  3. Strip horizontal root motion cleanly on locomotion & jump clips (`walk`, `run`, `sword_run`,
-     `jump_rifle`, `jump_melee`, `jump_free`, `roll`) while preserving vertical height/bounce!
-  4. POST-EXPORT VERIFICATION: Clear scene, re-import `public/models/hero.glb` back into Blender,
-     evaluate EVERY clip at mid-frame, verify upright posture (`head_z > 1.50m` for all standing clips —
-     ZERO death bleed!), and render visual proofs for `orc_idle`, `idle`, `sword_idle`, `sword_slash`,
-     `staff_idle`, `staff_slash`, and `jump_rifle`!
+Also:
+  1. Measures REAL physical stride speed (m/s) of every locomotion clip (both hips root travel
+     AND planted-foot ground velocity) before stripping XZ root drift -> saved to `anim_metrics.json`.
+  2. Strips linear Hips yaw rotation ramp on in-place turn clips (`turn_left`, `turn_right`,
+     `bow_crouch_turn_left`, `bow_crouch_turn_right`) so they pivot feet naturally without 90-deg pops.
+  3. Exports cleanly with `export_animation_mode='ACTIONS'` (ZERO NLA cross-track bleed!).
+  4. Re-imports exported `public/models/hero.glb`, audits upright posture on ALL 38 clips,
+     inspects RightHand/LeftHand grip transforms, and renders visual verification proofs!
 """
 
 import bpy
 import os
+import math
 import json
 import struct
-from mathutils import Vector
+from mathutils import Vector, Quaternion, Euler
 from io_scene_fbx import parse_fbx
 
 PROJECT_DIR = r"C:\Users\USER\.gemini\antigravity\scratch\rex-er-khela-v2"
 ASSETS_DIR = os.path.join(PROJECT_DIR, "my-assets")
 MIXAMO_DIR = os.path.join(ASSETS_DIR, "mixamo")
 EXTRA_DIR = os.path.join(MIXAMO_DIR, "extra")
+PACK2_DIR = os.path.join(MIXAMO_DIR, "pack2")
+SHOOTER_DIR = os.path.join(MIXAMO_DIR, "Shooter_Pack")
+LITE_DIR = os.path.join(MIXAMO_DIR, "Lite_Rifle_Pack")
 INSPECT_DIR = os.path.join(ASSETS_DIR, "inspect")
 MODELS_DIR = os.path.join(PROJECT_DIR, "public", "models")
 os.makedirs(INSPECT_DIR, exist_ok=True)
@@ -40,28 +45,55 @@ HERO_GLB = os.path.join(MODELS_DIR, "hero.glb")
 ANIM_BLEND = os.path.join(ASSETS_DIR, "REX_Hero_Animated.blend")
 ALBEDO_PATH = os.path.join(ASSETS_DIR, "REX_Hero_Albedo.jpg")
 ORM_PATH = os.path.join(ASSETS_DIR, "REX_Hero_ORM.png")
+METRICS_JSON = os.path.join(INSPECT_DIR, "anim_metrics.json")
 
-# (clip_name, fbx_path, strip_xz_root_motion)
+# (clip_name, fbx_path, strip_xz_root_motion, strip_yaw_turn)
 CLIPS = [
-    ("idle",         os.path.join(MIXAMO_DIR, "idle.fbx"),                              False),
-    ("orc_idle",     os.path.join(EXTRA_DIR,  "orc_idle.fbx"),                          False),
-    ("walk",         os.path.join(MIXAMO_DIR, "Shooter_Pack", "walking.fbx"),           True),
-    ("run",          os.path.join(MIXAMO_DIR, "Shooter_Pack", "rifle run.fbx"),         True),
-    ("crouch",       os.path.join(MIXAMO_DIR, "Lite_Rifle_Pack", "idle crouching.fbx"), False),
-    ("shoot",        os.path.join(MIXAMO_DIR, "shoot.fbx"),                             False),
-    ("reload",       os.path.join(MIXAMO_DIR, "reload.fbx"),                            False),
-    ("hit",          os.path.join(MIXAMO_DIR, "hit.fbx"),                               False),
-    ("death",        os.path.join(MIXAMO_DIR, "death.fbx"),                             False),
-    ("dance",        os.path.join(MIXAMO_DIR, "dance.fbx"),                             False),
-    ("sword_idle",   os.path.join(EXTRA_DIR,  "sword_idle.fbx"),                        False),
-    ("sword_run",    os.path.join(EXTRA_DIR,  "sword_run.fbx"),                         True),
-    ("sword_crouch", os.path.join(EXTRA_DIR,  "sword_crouch.fbx"),                      False),
-    ("sword_slash",  os.path.join(EXTRA_DIR,  "sword_slash.fbx"),                       True),
-    ("staff_idle",   os.path.join(EXTRA_DIR,  "staff_idle.fbx"),                        False),
-    ("staff_slash",  os.path.join(EXTRA_DIR,  "staff_slash.fbx"),                       True),
-    ("jump_rifle",   os.path.join(EXTRA_DIR,  "jump_rifle.fbx"),                        True),
-    ("jump_melee",   os.path.join(EXTRA_DIR,  "jump_melee.fbx"),                        True),
-    ("jump_free",    os.path.join(EXTRA_DIR,  "jump_free.fbx"),                         True),
+    # --- Core Standing & Combat (original 19) ---
+    ("idle",                   os.path.join(MIXAMO_DIR,  "idle.fbx"),                           False, False),
+    ("orc_idle",               os.path.join(EXTRA_DIR,   "orc_idle.fbx"),                       False, False),
+    ("walk",                   os.path.join(SHOOTER_DIR, "walking.fbx"),                        True,  False),
+    ("run",                    os.path.join(SHOOTER_DIR, "rifle run.fbx"),                      True,  False),
+    ("crouch",                 os.path.join(PACK2_DIR,   "Idle_Crouching.fbx"),                 False, False),
+    ("shoot",                  os.path.join(MIXAMO_DIR,  "shoot.fbx"),                          False, False),
+    ("reload",                 os.path.join(MIXAMO_DIR,  "reload.fbx"),                         False, False),
+    ("hit",                    os.path.join(MIXAMO_DIR,  "hit.fbx"),                            False, False),
+    ("death",                  os.path.join(MIXAMO_DIR,  "death.fbx"),                          False, False),
+    ("dance",                  os.path.join(MIXAMO_DIR,  "dance.fbx"),                          False, False),
+    ("sword_idle",             os.path.join(EXTRA_DIR,   "sword_idle.fbx"),                     False, False),
+    ("sword_run",              os.path.join(EXTRA_DIR,   "sword_run.fbx"),                      True,  False),
+    ("sword_crouch",           os.path.join(EXTRA_DIR,   "sword_crouch.fbx"),                   False, False),
+    ("sword_slash",            os.path.join(EXTRA_DIR,   "sword_slash.fbx"),                    True,  False),
+    ("staff_idle",             os.path.join(EXTRA_DIR,   "staff_idle.fbx"),                     False, False),
+    ("staff_slash",            os.path.join(EXTRA_DIR,   "staff_slash.fbx"),                    True,  False),
+    ("jump_rifle",             os.path.join(EXTRA_DIR,   "jump_rifle.fbx"),                     True,  False),
+    ("jump_melee",             os.path.join(EXTRA_DIR,   "jump_melee.fbx"),                     True,  False),
+    ("jump_free",              os.path.join(EXTRA_DIR,   "jump_free.fbx"),                      True,  False),
+
+    # --- 14 Remaining New Pack2 Clips (Idle_Crouching already upgraded `crouch` above + alias below) ---
+    ("crouch_walk_fwd",        os.path.join(PACK2_DIR,   "Walk_Crouching_Forward.fbx"),         True,  False),
+    ("crouch_walk_fwd_left",   os.path.join(PACK2_DIR,   "Walk_Crouching_Forward_Left.fbx"),    True,  False),
+    ("crouch_walk_back_right", os.path.join(PACK2_DIR,   "Walk_Crouching_Backward_Right.fbx"),  True,  False),
+    ("turn_left",              os.path.join(PACK2_DIR,   "Turn_Left.fbx"),                      True,  True),
+    ("turn_right",             os.path.join(PACK2_DIR,   "Turn_Right.fbx"),                     True,  True),
+    ("bow_aim_idle",           os.path.join(PACK2_DIR,   "bow_Aim_Overdraw.fbx"),               False, False),
+    ("bow_draw",               os.path.join(PACK2_DIR,   "bow_Draw_Arrow.fbx"),                 False, False),
+    ("bow_recoil",             os.path.join(PACK2_DIR,   "bow_Aim_Recoil.fbx"),                 False, False),
+    ("bow_run",                os.path.join(PACK2_DIR,   "bow_Run_Forward.fbx"),                True,  False),
+    ("bow_crouch_walk_fwd",    os.path.join(PACK2_DIR,   "bow_Crouch_Walk_Forward.fbx"),        True,  False),
+    ("bow_crouch_walk_back",   os.path.join(PACK2_DIR,   "bow_Crouch_Walk_Back.fbx"),           True,  False),
+    ("bow_crouch_walk_left",   os.path.join(PACK2_DIR,   "bow_Crouch_Walk_Left.fbx"),           True,  False),
+    ("bow_crouch_turn_left",   os.path.join(PACK2_DIR,   "bow_Crouch_Turn_Left_90.fbx"),        True,  True),
+    ("bow_crouch_turn_right",  os.path.join(PACK2_DIR,   "bow_Crouch_Turn_Right_90.fbx"),       True,  True),
+
+    # --- 7 Standing Rifle Locomotion & Turn Clips (Shooter_Pack / Lite_Rifle_Pack) ---
+    ("walk_back",              os.path.join(SHOOTER_DIR, "walking backwards.fbx"),              True,  False),
+    ("run_sprint",             os.path.join(LITE_DIR,    "run forward.fbx"),                    True,  False),
+    ("run_back",               os.path.join(LITE_DIR,    "run backward.fbx"),                   True,  False),
+    ("strafe_left",            os.path.join(LITE_DIR,    "run left.fbx"),                       True,  False),
+    ("strafe_right",           os.path.join(LITE_DIR,    "run right.fbx"),                      True,  False),
+    ("stand_turn_left",        os.path.join(LITE_DIR,    "turn 90 left.fbx"),                   True,  True),
+    ("stand_turn_right",       os.path.join(LITE_DIR,    "turn 90 right.fbx"),                  True,  True),
 ]
 
 
@@ -101,7 +133,6 @@ def detect_fbx_fps(fbx_path):
                         tm = int(pr.props[-1])
                     elif pr.props and pr.props[0] == b"CustomFrameRate":
                         cfr = float(pr.props[-1])
-                # FBX EMode: 3 = 60fps, 6 = 30fps, 10 = 24fps, 14 = custom
                 if tm == 3:
                     return 60.0
                 if tm == 6:
@@ -139,29 +170,186 @@ def scale_action_time(action, factor):
         fc.update()
 
 
+def measure_clip_kinematics(arm_obj, action, fps):
+    """
+    Measure BEFORE stripping root motion:
+      - duration_s
+      - hips_speed_m_s (world horizontal root displacement / duration)
+      - planted_foot_speed_m_s (true foot-ground stride velocity in m/s — works even for In-Place FBX!)
+      - hips_yaw_delta_deg (net horizontal heading turn from start to end)
+    """
+    arm_obj.animation_data.action = action
+    if hasattr(action, "slots") and len(action.slots) > 0:
+        arm_obj.animation_data.action_slot = action.slots[0]
+
+    f0 = int(round(action.frame_range[0]))
+    f1 = int(round(action.frame_range[1]))
+    n_frames = max(2, f1 - f0)
+    duration_s = n_frames / float(max(fps, 1.0))
+
+    hips_pts = []
+    lf_pts = []
+    rf_pts = []
+    yaws = []
+
+    step = max(1, n_frames // 40)
+    frames = list(range(f0, f1 + 1, step))
+    if frames[-1] != f1:
+        frames.append(f1)
+
+    for f in frames:
+        bpy.context.scene.frame_set(f)
+        bpy.context.view_layer.update()
+        mw = arm_obj.matrix_world
+        hb = arm_obj.pose.bones["mixamorig:Hips"]
+        h_pos = mw @ hb.head
+        lf_pos = mw @ arm_obj.pose.bones["mixamorig:LeftFoot"].head
+        rf_pos = mw @ arm_obj.pose.bones["mixamorig:RightFoot"].head
+        hips_pts.append(h_pos.copy())
+        lf_pts.append(lf_pos.copy())
+        rf_pts.append(rf_pos.copy())
+
+        # World forward direction of Hips (bone +Z in Mixamo points forward)
+        h_mat = mw @ hb.matrix
+        fwd = (h_mat.to_3x3() @ Vector((0, 0, 1)))
+        yaw = math.atan2(fwd.x, fwd.y)
+        yaws.append(yaw)
+
+    # 1. Hips horizontal travel speed (m/s)
+    h_delta = Vector((hips_pts[-1].x - hips_pts[0].x, hips_pts[-1].y - hips_pts[0].y, 0.0))
+    hips_speed = h_delta.length / max(duration_s, 1e-4)
+
+    # 2. Planted-foot ground speed (m/s): whichever foot is lower is planted on ground;
+    #    measure its horizontal displacement relative to Hips!
+    min_foot_z = min(min(p.z for p in lf_pts), min(p.z for p in rf_pts))
+    stance_speeds = []
+    for i in range(len(frames) - 1):
+        dt_seg = (frames[i + 1] - frames[i]) / float(max(fps, 1.0))
+        if dt_seg <= 1e-5:
+            continue
+        for fpts in (lf_pts, rf_pts):
+            z_avg = 0.5 * (fpts[i].z + fpts[i + 1].z)
+            if z_avg <= min_foot_z + 0.09:
+                # Relative foot motion wrt hips (if in-place, foot moves backward at -v; if root motion, foot is stationary & hips moves +v)
+                rel0 = fpts[i] - hips_pts[i]
+                rel1 = fpts[i + 1] - hips_pts[i + 1]
+                d_horiz = math.hypot(rel1.x - rel0.x, rel1.y - rel0.y)
+                stance_speeds.append(d_horiz / dt_seg)
+
+    if stance_speeds:
+        stance_speeds.sort()
+        # Use 60th-percentile stance velocity (filters out momentary mid-step zero crossings!)
+        foot_speed = stance_speeds[min(len(stance_speeds) - 1, int(len(stance_speeds) * 0.65))]
+    else:
+        foot_speed = hips_speed
+
+    # Unwrapped net yaw delta (degrees)
+    total_yaw = 0.0
+    for i in range(len(yaws) - 1):
+        d = yaws[i + 1] - yaws[i]
+        while d > math.pi:
+            d -= math.tau
+        while d < -math.pi:
+            d += math.tau
+        total_yaw += d
+
+    arm_obj.animation_data.action = None
+    return {
+        "duration_s": round(duration_s, 3),
+        "hips_speed_m_s": round(hips_speed, 3),
+        "foot_speed_m_s": round(foot_speed, 3),
+        "effective_stride_m_s": round(max(hips_speed, foot_speed), 3),
+        "hips_yaw_delta_deg": round(math.degrees(total_yaw), 1),
+    }
+
+
 def strip_horizontal_root_motion(action):
-    """Lock Hips forward (index 2) to 0 and remove linear X drift (index 0) while preserving vertical bounce (index 1)."""
+    """
+    Remove linear XZ horizontal translation drift from `mixamorig:Hips.location` (indices 0 & 2)
+    and center around 0 while preserving natural hip sway and vertical height/bounce (index 1)!
+    """
     for fc in get_action_fcurves(action):
         if 'pose.bones["mixamorig:Hips"].location' in fc.data_path:
-            if fc.array_index == 2:
-                for kp in fc.keyframe_points:
-                    kp.co.y = 0.0
-                    kp.handle_left.y = 0.0
-                    kp.handle_right.y = 0.0
-                fc.update()
-            elif fc.array_index == 0:
+            if fc.array_index in (0, 2):
                 kps = fc.keyframe_points
                 if len(kps) >= 2:
                     y0, y1 = kps[0].co.y, kps[-1].co.y
                     x0 = kps[0].co.x
                     span = max(1e-5, kps[-1].co.x - x0)
+                    # Remove linear start->end drift first
+                    vals = []
                     for kp in kps:
                         t = (kp.co.x - x0) / span
                         drift = y0 + (y1 - y0) * t
                         kp.co.y -= drift
                         kp.handle_left.y -= drift
                         kp.handle_right.y -= drift
+                        vals.append(kp.co.y)
+                    # Also remove constant offset so hips stay centered at x=0, z=0
+                    mean_v = sum(vals) / len(vals)
+                    for kp in kps:
+                        kp.co.y -= mean_v
+                        kp.handle_left.y -= mean_v
+                        kp.handle_right.y -= mean_v
                     fc.update()
+
+
+def strip_hips_yaw_turn(arm_obj, action, yaw_delta_deg):
+    """
+    For in-place 90-deg turn clips whose Hips physically rotate +/-90 deg from start to end:
+    bake out the smooth vertical yaw ramp on `mixamorig:Hips` so the character performs a crisp
+    foot-shuffle pivot in-place without popping 90 deg sideways when crossfading back to idle!
+    """
+    if abs(yaw_delta_deg) < 15.0:
+        return
+    fcs = get_action_fcurves(action)
+    quat_fcs = [fc for fc in fcs if 'pose.bones["mixamorig:Hips"].rotation_quaternion' in fc.data_path]
+    if len(quat_fcs) != 4:
+        return
+    quat_fcs.sort(key=lambda fc: fc.array_index)
+
+    n_kps = len(quat_fcs[0].keyframe_points)
+    if n_kps < 2:
+        return
+
+    # Align all keyframes smoothly by subtracting the cumulative Y-axis (up in Mixamo Hips local) yaw ramp
+    x0 = quat_fcs[0].keyframe_points[0].co.x
+    x1 = quat_fcs[0].keyframe_points[-1].co.x
+    span = max(1e-5, x1 - x0)
+
+    q_start = Quaternion([quat_fcs[c].keyframe_points[0].co.y for c in range(4)]).normalized()
+    q_end = Quaternion([quat_fcs[c].keyframe_points[-1].co.y for c in range(4)]).normalized()
+    if q_start.dot(q_end) < 0:
+        q_end = -q_end
+    q_delta = q_end @ q_start.inverted()
+    # Extract pure vertical (Mixamo Hips local Y) twist angle from q_delta
+    twist_y = Quaternion((q_delta.w, 0.0, q_delta.y, 0.0)).normalized()
+    angle = 2.0 * math.acos(max(-1.0, min(1.0, twist_y.w)))
+    if twist_y.y < 0:
+        angle = -angle
+    if angle > math.pi:
+        angle -= math.tau
+    elif angle < -math.pi:
+        angle += math.tau
+
+    prev_q = None
+    for i in range(n_kps):
+        fx = quat_fcs[0].keyframe_points[i].co.x
+        t = (fx - x0) / span
+        q = Quaternion([quat_fcs[c].keyframe_points[i].co.y for c in range(4)]).normalized()
+        cancel_q = Quaternion(Vector((0, 1, 0)), -angle * t)
+        q_new = (cancel_q @ q).normalized()
+        if prev_q is not None and prev_q.dot(q_new) < 0:
+            q_new = -q_new
+        prev_q = q_new
+        for c in range(4):
+            val = q_new[c]
+            kp = quat_fcs[c].keyframe_points[i]
+            kp.co.y = val
+            kp.handle_left.y = val
+            kp.handle_right.y = val
+    for fc in quat_fcs:
+        fc.update()
 
 
 def rebuild_pbr_material(mesh_obj):
@@ -262,8 +450,8 @@ def setup_studio():
         if "BLENDER_EEVEE" in [i.identifier for i in scene.render.bl_rna.properties["engine"].enum_items]
         else "BLENDER_EEVEE_NEXT"
     )
-    scene.render.resolution_x = 700
-    scene.render.resolution_y = 700
+    scene.render.resolution_x = 640
+    scene.render.resolution_y = 640
     scene.render.image_settings.file_format = "PNG"
     return cam
 
@@ -286,15 +474,22 @@ def main():
         p.use_smooth = True
 
     collected_actions = []
+    kinematics = {}
+
     idle_act = master_arm.animation_data.action
     idle_act.name = "idle"
     idle_act.use_fake_user = True
+    kinematics["idle"] = measure_clip_kinematics(master_arm, idle_act, master_fps)
     collected_actions.append(("idle", idle_act, master_fps))
     master_arm.animation_data.action = None
 
-    # 2. Import ALL remaining 18 Mixamo clips, auto-detect native FPS, normalize to 60fps & In-Place!
+    # 2. Import ALL remaining Mixamo clips, measure EXACT stride speed BEFORE stripping XZ drift,
+    #    normalize to master 60fps & strip horizontal root drift / turn yaw ramp!
     keep_objs = {master_arm, master_mesh}
-    for (clip_name, fbx_path, make_in_place) in CLIPS[1:]:
+    for (clip_name, fbx_path, make_in_place, strip_yaw) in CLIPS[1:]:
+        if not os.path.exists(fbx_path):
+            raise FileNotFoundError(f"Missing FBX clip '{clip_name}': {fbx_path}")
+
         native_fps = detect_fbx_fps(fbx_path)
         before_objs = set(bpy.data.objects)
         before_acts = set(bpy.data.actions)
@@ -318,11 +513,20 @@ def main():
         if clip_act is not None:
             clip_act.name = clip_name
             clip_act.use_fake_user = True
-            if make_in_place:
-                strip_horizontal_root_motion(clip_act)
-            # Re-time clip to match master 60fps scene cleanly
+            # Re-time clip to match master 60fps timeline FIRST so measurements are exact at 60fps!
             time_scale = master_fps / max(native_fps, 1.0)
             scale_action_time(clip_act, time_scale)
+
+            # Measure true stride speed & yaw delta BEFORE stripping root motion!
+            kin = measure_clip_kinematics(master_arm, clip_act, master_fps)
+            kin["native_fps"] = native_fps
+            kinematics[clip_name] = kin
+
+            if make_in_place:
+                strip_horizontal_root_motion(clip_act)
+            if strip_yaw:
+                strip_hips_yaw_turn(master_arm, clip_act, kin["hips_yaw_delta_deg"])
+
             collected_actions.append((clip_name, clip_act, native_fps))
 
         for o in list(new_objs):
@@ -335,16 +539,12 @@ def main():
             if item.users == 0:
                 blk.remove(item)
 
-    # 3. CRITICAL FIX: DO NOT stack unmuted NLA tracks!
-    #    Clear all NLA tracks completely, assign `idle` as active action, and export using
-    #    `export_animation_mode='ACTIONS'` so Blender evaluates EACH action 100% independently
-    #    with ZERO cross-track blending from `death` or `crouch`!!
+    # 3. Clear ALL NLA tracks completely and bind active `idle` action cleanly for isolated ACTIONS export
     if not master_arm.animation_data:
         master_arm.animation_data_create()
     for tr in list(master_arm.animation_data.nla_tracks):
         master_arm.animation_data.nla_tracks.remove(tr)
 
-    # Ensure every action's slot is bound cleanly to OBJECT id_type for Blender 5.3 ACTIONS export
     master_arm.animation_data.action = idle_act
     if hasattr(idle_act, "slots") and len(idle_act.slots) > 0:
         master_arm.animation_data.action_slot = idle_act.slots[0]
@@ -370,7 +570,7 @@ def main():
         export_animations=True,
         export_animation_mode="ACTIONS",
         export_force_sampling=True,
-        export_frame_step=2,  # Clean 30fps samples -> keeps 19 clips compact (< 4 MB)!
+        export_frame_step=2,
         export_def_bones=False,
         export_optimize_animation_size=True,
         export_optimize_animation_keep_anim_armature=True,
@@ -381,10 +581,7 @@ def main():
     glb_info = inspect_glb_json(HERO_GLB)
     glb_mb = round(os.path.getsize(HERO_GLB) / (1024 * 1024), 2)
 
-    # 5. MANDATORY POST-EXPORT VERIFICATION:
-    #    Clear scene completely, RE-IMPORT the actual exported `public/models/hero.glb`,
-    #    measure Hips & Head Z height on EVERY clip to PROVE ZERO death-bleed/falling,
-    #    and render visual pose checks straight from the exported GLB!
+    # 5. POST-EXPORT VERIFICATION + HAND BONE GRIP AUDIT + RENDERS
     clear_scene()
     cam = setup_studio()
     bpy.ops.import_scene.gltf(filepath=HERO_GLB)
@@ -396,16 +593,19 @@ def main():
             tr.mute = True
 
     posture_audit = {}
+    hand_audit = {}
     renders = []
     render_targets = {
-        "orc_idle":    "verify_orc_idle.png",
-        "idle":        "verify_idle.png",
-        "sword_idle":  "verify_sword_idle.png",
-        "sword_slash": "verify_sword_slash.png",
-        "staff_idle":  "verify_staff_idle.png",
-        "staff_slash": "verify_staff_slash.png",
-        "jump_rifle":  "verify_jump_rifle.png",
+        "bow_aim_idle":        "verify_bow_aim_idle.png",
+        "bow_draw":            "verify_bow_draw.png",
+        "bow_recoil":          "verify_bow_recoil.png",
+        "bow_run":             "verify_bow_run.png",
+        "bow_crouch_walk_fwd": "verify_bow_crouch_walk_fwd.png",
+        "crouch":              "verify_crouch_idle.png",
+        "crouch_walk_fwd":     "verify_crouch_walk_fwd.png",
+        "turn_left":           "verify_turn_left.png",
     }
+    hand_audit_targets = {"idle", "reload", "sword_idle", "staff_idle", "bow_aim_idle", "bow_draw", "crouch"}
 
     for act in bpy.data.actions:
         cname = act.name
@@ -417,34 +617,61 @@ def main():
         bpy.context.scene.frame_set(f_mid)
         bpy.context.view_layer.update()
 
-        hips_w = re_arm.matrix_world @ re_arm.pose.bones["mixamorig:Hips"].head
-        head_w = re_arm.matrix_world @ re_arm.pose.bones["mixamorig:Head"].head
+        mw = re_arm.matrix_world
+        hips_w = mw @ re_arm.pose.bones["mixamorig:Hips"].head
+        head_w = mw @ re_arm.pose.bones["mixamorig:Head"].head
         posture_audit[cname] = {
             "mid_frame": f_mid,
             "hips_z": round(hips_w.z, 3),
             "head_z": round(head_w.z, 3),
         }
 
+        if cname in hand_audit_targets:
+            rh = re_arm.pose.bones["mixamorig:RightHand"]
+            lh = re_arm.pose.bones["mixamorig:LeftHand"]
+            rh_m = mw @ rh.matrix
+            lh_m = mw @ lh.matrix
+            rh_pos = mw @ rh.head
+            lh_pos = mw @ lh.head
+            # Report bone axes in glTF Y-up space: (x_bl, z_bl, -y_bl)
+            def to_gltf(v):
+                return [round(v.x, 3), round(v.z, 3), round(-v.y, 3)]
+            hand_audit[cname] = {
+                "rh_pos_gltf": to_gltf(rh_pos),
+                "lh_pos_gltf": to_gltf(lh_pos),
+                "rh_dist_lh": round((lh_pos - rh_pos).length, 3),
+                "rh_x_gltf": to_gltf(rh_m.to_3x3() @ Vector((1, 0, 0))),
+                "rh_y_gltf": to_gltf(rh_m.to_3x3() @ Vector((0, 1, 0))),
+                "rh_z_gltf": to_gltf(rh_m.to_3x3() @ Vector((0, 0, 1))),
+                "lh_x_gltf": to_gltf(lh_m.to_3x3() @ Vector((1, 0, 0))),
+                "lh_y_gltf": to_gltf(lh_m.to_3x3() @ Vector((0, 1, 0))),
+                "lh_z_gltf": to_gltf(lh_m.to_3x3() @ Vector((0, 0, 1))),
+            }
+
         if cname in render_targets:
             cam.data.lens = 50
-            cam.location = (1.15, -2.65, 1.05)
+            cam.location = (1.25, -2.65, 1.05)
             cam.rotation_mode = "QUATERNION"
-            cam.rotation_quaternion = (Vector((0.0, 0.0, 0.90)) - cam.location).to_track_quat("-Z", "Y")
+            cam.rotation_quaternion = (Vector((0.0, 0.0, 0.85)) - cam.location).to_track_quat("-Z", "Y")
             bpy.context.view_layer.update()
             out_p = os.path.join(INSPECT_DIR, render_targets[cname])
             bpy.context.scene.render.filepath = out_p
             bpy.ops.render.render(write_still=True)
             renders.append(out_p)
 
-    return {
+    out_summary = {
         "hero_glb": HERO_GLB,
         "hero_glb_mb": glb_mb,
         "clip_count": len(glb_info["animations"]),
-        "glb_verified": glb_info,
+        "kinematics": kinematics,
         "reimported_posture_audit": posture_audit,
+        "hand_audit": hand_audit,
         "renders": renders,
     }
+    with open(METRICS_JSON, "w", encoding="utf-8") as f:
+        json.dump(out_summary, f, indent=2)
+    return out_summary
 
 
 result = main()
-print("HERO 19-CLIP VERIFIED RESULT:", json.dumps(result, indent=2))
+print("HERO 37-CLIP VERIFIED RESULT:", json.dumps(result, indent=2))

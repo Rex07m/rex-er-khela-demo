@@ -8,8 +8,20 @@ export type HeroAnimState =
   | "idle"
   | "orc_idle"
   | "walk"
+  | "walk_back"
   | "run"
+  | "run_sprint"
+  | "run_back"
+  | "strafe_left"
+  | "strafe_right"
+  | "stand_turn_left"
+  | "stand_turn_right"
   | "crouch"
+  | "crouch_walk_fwd"
+  | "crouch_walk_fwd_left"
+  | "crouch_walk_back_right"
+  | "turn_left"
+  | "turn_right"
   | "shoot"
   | "reload"
   | "hit"
@@ -21,9 +33,87 @@ export type HeroAnimState =
   | "sword_slash"
   | "staff_idle"
   | "staff_slash"
+  | "bow_aim_idle"
+  | "bow_draw"
+  | "bow_recoil"
+  | "bow_run"
+  | "bow_crouch_walk_fwd"
+  | "bow_crouch_walk_back"
+  | "bow_crouch_walk_left"
+  | "bow_crouch_turn_left"
+  | "bow_crouch_turn_right"
   | "jump_rifle"
   | "jump_melee"
   | "jump_free";
+
+export interface HeroUpdateInput {
+  dt: number;
+  gait: MovementGait;
+  horizontalSpeed: number;
+  localFwd: number;
+  localRight: number;
+  yawVelocity: number;
+  camPitch: number;
+  isCrouching: boolean;
+  isSprinting: boolean;
+  isAds: boolean;
+  isAirborne: boolean;
+  isDead: boolean;
+  isVictory: boolean;
+  isLobby: boolean;
+  aimDirWorld?: THREE.Vector3;
+}
+
+/**
+ * Exact physical stride speeds (m/s) measured directly from the Mixamo FBX animations in Blender
+ * before horizontal root-motion stripping -> keeps feet locked 1:1 to moon terrain with ZERO sliding!
+ */
+const CLIP_NATIVE_SPEED: Partial<Record<HeroAnimState, number>> = {
+  walk: 0.89,
+  walk_back: 1.06,
+  run: 2.82,
+  run_sprint: 4.31,
+  run_back: 4.31,
+  strafe_left: 4.31,
+  strafe_right: 4.31,
+  sword_run: 3.89,
+  bow_run: 3.24,
+  crouch_walk_fwd: 1.84,
+  crouch_walk_fwd_left: 1.84,
+  crouch_walk_back_right: 1.84,
+  bow_crouch_walk_fwd: 1.55,
+  bow_crouch_walk_back: 1.36,
+  bow_crouch_walk_left: 1.59,
+};
+
+const ONE_SHOT_STATES = new Set<HeroAnimState>([
+  "hit",
+  "reload",
+  "sword_slash",
+  "staff_slash",
+  "bow_draw",
+  "bow_recoil",
+  "jump_rifle",
+  "jump_melee",
+  "jump_free",
+]);
+
+/**
+ * Blender-calibrated bone-local weapon grip transforms in glTF Y-up space:
+ * Verified visually via close-up weapon-in-hand renders (`grip2_claymore`, `grip2_pistol`, `grip2_staff`, `grip_bow_aim`).
+ */
+const GRIP_RIGHT_GUN_POS = new THREE.Vector3(-0.01, 0.075, 0.015);
+const GRIP_RIGHT_GUN_QUAT = new THREE.Quaternion(-0.5, -0.5, -0.5, 0.5).normalize();
+
+const GRIP_CLAYMORE_POS = new THREE.Vector3(-0.01, 0.085, 0.015);
+const GRIP_CLAYMORE_QUAT = new THREE.Quaternion(-0.5, -0.5, -0.5, 0.5).normalize();
+
+const GRIP_STAFF_POS = new THREE.Vector3(-0.015, 0.085, 0.025);
+const GRIP_STAFF_QUAT = new THREE.Quaternion(-1, 0, 0, 0).normalize();
+
+const GRIP_BOW_POS = new THREE.Vector3(0.0, 0.072, -0.022);
+// Verified right-handed rotation mapping glTF Bow +Y (limbs UP) -> LeftHand -X (UP) & +Z (forward) -> LeftHand +Y (forward)
+const GRIP_BOW_QUAT = new THREE.Quaternion(-0.5, 0.5, 0.5, 0.5).normalize();
 
 export class HeroController {
   readonly root = new THREE.Group();
@@ -35,41 +125,54 @@ export class HeroController {
   private readonly actions = new Map<string, THREE.AnimationAction>();
   private currentState: HeroAnimState = "orc_idle";
   private actionLockTimer = 0;
+  private queuedBowDraw = false;
+  private isReloadingAnim = false;
 
-  // Named Mixamo humanoid bones for crisp weapon & archery bow posture!
+  // Named Mixamo humanoid bones for smooth calibrated weapon grips & upper-body aim pitch
   private rightHandBone: THREE.Object3D | null = null;
   private leftHandBone: THREE.Object3D | null = null;
-  private spineBone: THREE.Object3D | null = null;
-  private leftArmBone: THREE.Object3D | null = null;
-  private leftForeArmBone: THREE.Object3D | null = null;
-  private rightArmBone: THREE.Object3D | null = null;
-  private rightForeArmBone: THREE.Object3D | null = null;
+  private spine1Bone: THREE.Object3D | null = null;
+  private spine2Bone: THREE.Object3D | null = null;
 
   private readonly weaponContainer = new THREE.Group();
   private readonly weaponCache = new Map<WeaponId, THREE.Object3D>();
   private activeWeaponId: WeaponId = "assault_m4";
   private activeWeaponObj: THREE.Object3D | null = null;
 
-  // Visible glowing emerald nocked arrow when holding Ranger Bow!
-  private readonly nockedArrow: THREE.Mesh;
-  private arrowReNockTimer = 0;
+  // Visible glowing emerald arrow (shaft + arrowhead) drawn cleanly between RightHand (bowstring) and LeftHand (bow grip)!
+  private readonly nockedArrow = new THREE.Group();
+  private arrowHideTimer = 0;
 
-  private recoilKick = 0;
+  // Smooth spring recoil + smooth weapon transform damping + stride timeScale smoothing
+  private recoilPos = 0;
+  private recoilVel = 0;
+  private recoilPitch = 0;
+  private recoilPitchVel = 0;
+  private equipBlend = 1;
+  private weaponPoseInitialized = false;
+  private readonly smoothWeaponPos = new THREE.Vector3();
+  private readonly smoothWeaponQuat = new THREE.Quaternion();
+  private smoothSpinePitch = 0;
+  private smoothTimeScale = 1;
   private hitFlashTimer = 0;
-  private crouchWalkBob = 0;
   private readonly heroMaterials: THREE.MeshStandardMaterial[] = [];
 
   private readonly loader = new GLTFLoader();
-  // Pre-allocated scratch objects (ZERO per-frame GC allocations!)
+
+  // Pre-allocated scratch math objects (ZERO per-frame GC allocations!)
   private readonly tmpRh = new THREE.Vector3();
   private readonly tmpLh = new THREE.Vector3();
   private readonly tmpFwd = new THREE.Vector3();
   private readonly tmpAim = new THREE.Vector3();
   private readonly tmpSide = new THREE.Vector3();
   private readonly tmpUp = new THREE.Vector3();
+  private readonly tmpTargetPos = new THREE.Vector3();
+  private readonly tmpLocalPos = new THREE.Vector3();
   private readonly tmpMat = new THREE.Matrix4();
-  private readonly tmpQuat = new THREE.Quaternion();
-  private readonly tmpBoneOffsetQuat = new THREE.Quaternion();
+  private readonly tmpBoneQuat = new THREE.Quaternion();
+  private readonly tmpTargetQuat = new THREE.Quaternion();
+  private readonly tmpAimQuat = new THREE.Quaternion();
+  private readonly tmpRecoilQuat = new THREE.Quaternion();
   private readonly tmpEuler = new THREE.Euler();
   private readonly worldUp = new THREE.Vector3(0, 1, 0);
 
@@ -82,17 +185,29 @@ export class HeroController {
     scene.add(this.root);
     scene.add(this.weaponContainer);
 
-    const arrowGeo = new THREE.CylinderGeometry(0.012, 0.012, 0.78, 6);
-    arrowGeo.rotateX(Math.PI / 2);
-    this.nockedArrow = new THREE.Mesh(
-      arrowGeo,
+    const arrowShaftGeo = new THREE.CylinderGeometry(0.015, 0.015, 0.94, 6);
+    arrowShaftGeo.rotateX(Math.PI / 2);
+    const arrowShaft = new THREE.Mesh(
+      arrowShaftGeo,
       new THREE.MeshBasicMaterial({ color: 0x4dff9b }),
     );
+    const arrowTipGeo = new THREE.ConeGeometry(0.036, 0.13, 6);
+    arrowTipGeo.rotateX(Math.PI / 2);
+    const arrowTip = new THREE.Mesh(
+      arrowTipGeo,
+      new THREE.MeshBasicMaterial({ color: 0xd8ffeb }),
+    );
+    arrowTip.position.set(0, 0, 0.51);
+    this.nockedArrow.add(arrowShaft, arrowTip);
     this.nockedArrow.visible = false;
     scene.add(this.nockedArrow);
   }
 
-  async load(onProgress?: (pct: number) => void, isLowQuality = false, initialWeapon: WeaponId = "assault_m4"): Promise<void> {
+  async load(
+    onProgress?: (pct: number) => void,
+    isLowQuality = false,
+    initialWeapon: WeaponId = "assault_m4",
+  ): Promise<void> {
     const gltf = await new Promise<Awaited<ReturnType<GLTFLoader["loadAsync"]>>>((resolve, reject) => {
       this.loader.load(
         "/models/hero.glb",
@@ -122,11 +237,8 @@ export class HeroController {
       const n = obj.name.replace(":", "");
       if (n === "mixamorigRightHand") this.rightHandBone = obj;
       else if (n === "mixamorigLeftHand") this.leftHandBone = obj;
-      else if (n === "mixamorigSpine2" || n === "mixamorigSpine1") this.spineBone = obj;
-      else if (n === "mixamorigLeftArm") this.leftArmBone = obj;
-      else if (n === "mixamorigLeftForeArm") this.leftForeArmBone = obj;
-      else if (n === "mixamorigRightArm") this.rightArmBone = obj;
-      else if (n === "mixamorigRightForeArm") this.rightForeArmBone = obj;
+      else if (n === "mixamorigSpine1") this.spine1Bone = obj;
+      else if (n === "mixamorigSpine2") this.spine2Bone = obj;
     });
 
     this.root.add(this.modelRoot);
@@ -138,9 +250,8 @@ export class HeroController {
     }
 
     this.activeWeaponId = initialWeapon;
-    // Start straight & weapon-less in Lobby `orc_idle`!
     this.weaponContainer.visible = false;
-    this.playState("orc_idle", true);
+    this.transitionTo("orc_idle", { hardReset: true });
     await this.equipWeapon(initialWeapon, false);
   }
 
@@ -177,8 +288,16 @@ export class HeroController {
     this.activeWeaponObj = obj;
     this.weaponContainer.add(obj);
     this.weaponContainer.visible = showInHand;
+    this.equipBlend = 0;
+    this.isReloadingAnim = false;
+    this.queuedBowDraw = false;
     if (!showInHand) {
       this.nockedArrow.visible = false;
+    } else if (WEAPON_BY_ID[id].handMode === "left_bow" && this.currentState !== "death") {
+      // Smooth real Mixamo arrow draw animation whenever REX equips the Ranger Bow!
+      this.actionLockTimer = 0.48;
+      this.arrowHideTimer = 0.14;
+      this.transitionTo("bow_draw", { fade: 0.14, restart: true, timeScale: 1.45 });
     }
   }
 
@@ -196,38 +315,48 @@ export class HeroController {
     this.root.position.copy(this.pos);
     this.root.rotation.y = this.yaw;
     this.actionLockTimer = 0;
-    this.recoilKick = 0;
+    this.queuedBowDraw = false;
+    this.isReloadingAnim = false;
+    this.recoilPos = 0;
+    this.recoilVel = 0;
+    this.recoilPitch = 0;
+    this.recoilPitchVel = 0;
+    this.smoothSpinePitch = 0;
     this.hitFlashTimer = 0;
-    this.crouchWalkBob = 0;
+    this.weaponPoseInitialized = false;
     this.weaponContainer.visible = false;
     this.nockedArrow.visible = false;
     this.setEmissiveHex(0x000000, 0);
 
-    // CRITICAL BUG FIX: stop EVERY previous AnimationAction (e.g. clamped `death` / `crouch`) before starting `orc_idle`!
-    this.mixer?.stopAllAction();
-    this.currentState = "orc_idle";
-    this.playState("orc_idle", true);
+    this.transitionTo("orc_idle", { hardReset: true });
   }
 
-  playState(state: HeroAnimState, force = false, timeScale = 1.0): void {
+  /**
+   * Butter-smooth animation transition engine:
+   * - ALWAYS crossfades cleanly (zero 1-frame teleport pops on shoot/jump/reload/slash/bow/crouch!).
+   * - Uses `hardReset` strictly on Lobby entry, Match reset, Death, and Victory dance so clamped clips never leak.
+   */
+  private transitionTo(
+    state: HeroAnimState,
+    opts: { fade?: number; restart?: boolean; timeScale?: number; hardReset?: boolean } = {},
+  ): void {
     if (!this.mixer) return;
-    if (!force && this.currentState === state) return;
-    if (!force && this.currentState === "death") return;
+    const { fade = 0.18, restart = false, timeScale = 1.0, hardReset = false } = opts;
+    if (!hardReset && !restart && this.currentState === state) return;
+    if (!hardReset && this.currentState === "death") return;
 
     const next = this.actions.get(state) ?? this.actions.get("idle") ?? this.actions.get("orc_idle");
     const prev = this.actions.get(this.currentState);
     if (!next) return;
 
-    // Ensure no zombie actions linger at weight > 0 when forcing a clean reset!
-    if (force && (state === "orc_idle" || state === "death" || state === "dance")) {
+    if (hardReset) {
       this.mixer.stopAllAction();
     } else {
+      // Never let a finished clamped `death` clip bleed into living animations, and prune fully faded-out tracks
       for (const [key, act] of this.actions) {
-        if (act !== next && act !== prev && act.isRunning()) {
-          act.stop();
-        }
-        // Explicitly prevent a finished clamped `death` clip from ever bleeding into living states
         if (key === "death" && state !== "death") {
+          act.stop();
+        } else if (act !== next && act !== prev && act.isRunning() && act.getEffectiveWeight() < 0.01) {
           act.stop();
         }
       }
@@ -236,20 +365,11 @@ export class HeroController {
     next.enabled = true;
     next.setEffectiveWeight(1.0);
     next.setEffectiveTimeScale(timeScale);
-    next.reset();
 
     if (state === "death") {
       next.setLoop(THREE.LoopOnce, 1);
       next.clampWhenFinished = true;
-    } else if (
-      state === "hit" ||
-      state === "reload" ||
-      state === "sword_slash" ||
-      state === "staff_slash" ||
-      state === "jump_rifle" ||
-      state === "jump_melee" ||
-      state === "jump_free"
-    ) {
+    } else if (ONE_SHOT_STATES.has(state)) {
       next.setLoop(THREE.LoopOnce, 1);
       next.clampWhenFinished = false;
     } else {
@@ -257,83 +377,104 @@ export class HeroController {
       next.clampWhenFinished = false;
     }
 
-    if (prev && prev !== next && !force) {
-      next.crossFadeFrom(prev, state === "shoot" || state === "hit" ? 0.08 : 0.14, false);
-    } else if (prev && prev !== next) {
-      prev.stop();
+    if (prev && prev !== next && !hardReset) {
+      next.reset();
+      next.play();
+      next.crossFadeFrom(prev, Math.max(0.05, fade), false);
+    } else {
+      next.reset();
+      next.play();
     }
-    next.play();
+
     this.currentState = state;
   }
 
   triggerJump(): void {
     if (this.currentState === "death") return;
+    this.queuedBowDraw = false;
+    this.isReloadingAnim = false;
     if (!this.weaponContainer.visible) {
-      this.actionLockTimer = 0.58;
-      this.playState("jump_free", true, 1.15);
+      this.actionLockTimer = 0.56;
+      this.transitionTo("jump_free", { fade: 0.1, restart: true, timeScale: 1.15 });
       return;
     }
     const def = WEAPON_BY_ID[this.activeWeaponId];
     if (def.handMode === "right_melee" || def.handMode === "right_staff" || def.handMode === "left_bow") {
-      this.actionLockTimer = 0.62;
-      this.playState("jump_melee", true, 1.18);
+      this.actionLockTimer = 0.58;
+      this.transitionTo("jump_melee", { fade: 0.1, restart: true, timeScale: 1.18 });
     } else {
-      this.actionLockTimer = 0.55;
-      this.playState("jump_rifle", true, 1.05);
+      this.actionLockTimer = 0.52;
+      this.transitionTo("jump_rifle", { fade: 0.1, restart: true, timeScale: 1.05 });
     }
   }
 
   triggerShoot(def: WeaponDef, isCrouching: boolean): void {
     if (this.currentState === "death") return;
-    this.recoilKick = def.fireStyle === "sniper" || def.fireStyle === "shotgun" ? 0.11 : 0.055;
+    this.isReloadingAnim = false;
+
+    // Smooth spring-damped recoil impulse (kickback + subtle upward muzzle rise)
+    const heavy = def.fireStyle === "sniper" || def.fireStyle === "shotgun";
+    this.recoilVel += heavy ? 1.55 : def.fireStyle === "arrow" ? 0.85 : 0.72;
+    this.recoilPitchVel += heavy ? 2.4 : def.fireStyle === "bullet" ? 0.95 : 0.45;
 
     if (def.handMode === "right_melee") {
-      this.actionLockTimer = 0.55;
-      this.playState("sword_slash", true, 2.2);
+      this.actionLockTimer = 0.52;
+      this.transitionTo("sword_slash", { fade: 0.1, restart: true, timeScale: 2.25 });
       return;
     }
     if (def.handMode === "right_staff") {
-      this.actionLockTimer = 0.55;
-      this.playState("staff_slash", true, 1.55);
+      this.actionLockTimer = 0.52;
+      this.transitionTo("staff_slash", { fade: 0.1, restart: true, timeScale: 1.6 });
       return;
     }
     if (def.handMode === "left_bow") {
-      this.arrowReNockTimer = 0.28;
-      this.recoilKick = 0.08;
+      // Real Mixamo bow recoil release -> smoothly chains into real bow_draw to re-nock the next arrow!
+      this.arrowHideTimer = 0.28;
+      this.actionLockTimer = 0.24;
+      this.queuedBowDraw = true;
+      this.transitionTo("bow_recoil", { fade: 0.06, restart: true, timeScale: 1.45 });
       return;
     }
     if (!isCrouching) {
-      this.actionLockTimer = Math.max(this.actionLockTimer, 0.2);
-      this.playState("shoot", true, 1.0);
+      this.actionLockTimer = Math.max(this.actionLockTimer, 0.18);
+      this.transitionTo("shoot", { fade: 0.07, restart: true, timeScale: 1.05 });
     }
   }
 
   triggerReload(duration: number): void {
     if (this.currentState === "death") return;
+    this.queuedBowDraw = false;
+    this.isReloadingAnim = true;
     this.actionLockTimer = duration;
-    this.playState("reload", true, 1.0);
+    // Scale the 3.3s Mixamo reload clip cleanly to match each weapon's exact reload duration!
+    const clipScale = THREE.MathUtils.clamp(3.3 / Math.max(0.8, duration), 1.1, 2.8);
+    this.transitionTo("reload", { fade: 0.14, restart: true, timeScale: clipScale });
   }
 
   triggerHit(): void {
     if (this.currentState === "death") return;
     this.hitFlashTimer = 0.16;
-    if (this.actionLockTimer <= 0 && this.currentState !== "crouch" && this.currentState !== "sword_crouch") {
+    if (this.actionLockTimer <= 0 && !this.isCrouchState(this.currentState)) {
       this.actionLockTimer = 0.22;
-      this.playState("hit", true, 1.0);
+      this.transitionTo("hit", { fade: 0.08, restart: true, timeScale: 1.1 });
     }
   }
 
   triggerDeath(): void {
     this.actionLockTimer = 999;
+    this.queuedBowDraw = false;
+    this.isReloadingAnim = false;
     this.nockedArrow.visible = false;
-    this.playState("death", true, 1.0);
+    this.transitionTo("death", { hardReset: true });
   }
 
   triggerVictoryDance(): void {
     this.actionLockTimer = 999;
+    this.queuedBowDraw = false;
+    this.isReloadingAnim = false;
     this.weaponContainer.visible = false;
     this.nockedArrow.visible = false;
-    this.playState("dance", true, 1.0);
+    this.transitionTo("dance", { hardReset: true });
   }
 
   reset(spawnX: number, spawnY: number, spawnZ: number, faceYaw = Math.PI): void {
@@ -342,18 +483,40 @@ export class HeroController {
     this.root.position.copy(this.pos);
     this.root.rotation.y = this.yaw;
     this.actionLockTimer = 0;
-    this.recoilKick = 0;
+    this.queuedBowDraw = false;
+    this.isReloadingAnim = false;
+    this.recoilPos = 0;
+    this.recoilVel = 0;
+    this.recoilPitch = 0;
+    this.recoilPitchVel = 0;
+    this.smoothSpinePitch = 0;
+    this.smoothTimeScale = 1;
     this.hitFlashTimer = 0;
-    this.crouchWalkBob = 0;
-    this.arrowReNockTimer = 0;
+    this.arrowHideTimer = 0;
+    this.equipBlend = 1;
+    this.weaponPoseInitialized = false;
     this.weaponContainer.visible = true;
     this.setEmissiveHex(0x000000, 0);
 
-    // CRITICAL: wipe all running/clamped actions cleanly!
-    this.mixer?.stopAllAction();
-    const idleForWeapon = this.getIdleStateForActiveWeapon();
-    this.currentState = idleForWeapon;
-    this.playState(idleForWeapon, true);
+    const idleState = this.getIdleStateForActiveWeapon();
+    this.transitionTo(idleState, { hardReset: true });
+  }
+
+  private isCrouchState(s: HeroAnimState): boolean {
+    return (
+      s === "crouch" ||
+      s === "sword_crouch" ||
+      s === "crouch_walk_fwd" ||
+      s === "crouch_walk_fwd_left" ||
+      s === "crouch_walk_back_right" ||
+      s === "turn_left" ||
+      s === "turn_right" ||
+      s === "bow_crouch_walk_fwd" ||
+      s === "bow_crouch_walk_back" ||
+      s === "bow_crouch_walk_left" ||
+      s === "bow_crouch_turn_left" ||
+      s === "bow_crouch_turn_right"
+    );
   }
 
   private getIdleStateForActiveWeapon(): HeroAnimState {
@@ -361,6 +524,81 @@ export class HeroController {
     const mode = WEAPON_BY_ID[this.activeWeaponId].handMode;
     if (mode === "right_melee") return "sword_idle";
     if (mode === "right_staff") return "staff_idle";
+    if (mode === "left_bow") return "bow_aim_idle";
+    return "idle";
+  }
+
+  private pickLocomotionState(input: HeroUpdateInput): HeroAnimState {
+    const mode = WEAPON_BY_ID[this.activeWeaponId].handMode;
+    const moving = input.horizontalSpeed > 0.2;
+    const turning = !moving && Math.abs(input.yawVelocity) > 0.72;
+    const { localFwd, localRight, isCrouching, isSprinting, isAds } = input;
+
+    // 1. ARCHERY BOW (9 dedicated real Mixamo bow animations!)
+    if (mode === "left_bow") {
+      if (isCrouching) {
+        if (moving) {
+          if (localFwd < -0.32) return "bow_crouch_walk_back";
+          if (Math.abs(localRight) > Math.abs(localFwd) * 0.95) return "bow_crouch_walk_left";
+          return "bow_crouch_walk_fwd";
+        }
+        if (turning) {
+          return input.yawVelocity > 0 ? "bow_crouch_turn_left" : "bow_crouch_turn_right";
+        }
+        return "crouch";
+      }
+      if (moving) return "bow_run";
+      return "bow_aim_idle";
+    }
+
+    // 2. MELEE SWORD & CLERIC STAFF
+    if (mode === "right_melee" || mode === "right_staff") {
+      if (isCrouching) {
+        if (moving) {
+          if (localFwd < -0.3) return "crouch_walk_back_right";
+          if (localRight < -0.32) return "crouch_walk_fwd_left";
+          return "crouch_walk_fwd";
+        }
+        return "sword_crouch";
+      }
+      if (moving) return "sword_run";
+      return mode === "right_melee" ? "sword_idle" : "staff_idle";
+    }
+
+    // 3. RIFLES & SIDEARM PISTOL (Full directional standing + crouched locomotion + turns!)
+    if (isCrouching) {
+      if (moving) {
+        if (localFwd < -0.28) return "crouch_walk_back_right";
+        if (localRight < -0.3) return "crouch_walk_fwd_left";
+        return "crouch_walk_fwd";
+      }
+      if (turning) {
+        return input.yawVelocity > 0 ? "turn_left" : "turn_right";
+      }
+      return "crouch";
+    }
+
+    if (moving) {
+      // Precision ADS aim-walk uses slow deliberate walking.fbx / walking backwards.fbx
+      if (isAds) {
+        return localFwd < -0.32 ? "walk_back" : "walk";
+      }
+      // Distinct lateral strafing
+      if (Math.abs(localRight) > Math.abs(localFwd) * 1.15) {
+        return localRight < 0 ? "strafe_left" : "strafe_right";
+      }
+      // Moving backward
+      if (localFwd < -0.32) {
+        return isSprinting ? "run_back" : "walk_back";
+      }
+      // Forward sprint vs tactical combat walk/jog
+      return isSprinting ? "run_sprint" : "run";
+    }
+
+    if (turning) {
+      return input.yawVelocity > 0 ? "stand_turn_left" : "stand_turn_right";
+    }
+
     return "idle";
   }
 
@@ -371,53 +609,86 @@ export class HeroController {
     }
   }
 
-  update(
-    dt: number,
-    gait: MovementGait,
-    isCrouching: boolean,
-    isAirborne: boolean,
-    isDead: boolean,
-    isVictory: boolean,
-    isLobby: boolean,
-    aimDirWorld?: THREE.Vector3,
-  ): void {
-    if (isCrouching && gait === "crouch" && !isAirborne) {
-      this.crouchWalkBob += dt * 7.5;
-    } else {
-      this.crouchWalkBob = 0;
-    }
+  update(input: HeroUpdateInput): void {
+    const { dt, isDead, isVictory, isLobby, isAirborne, aimDirWorld } = input;
 
-    const bobY = isCrouching && gait === "crouch" && !isAirborne ? Math.abs(Math.sin(this.crouchWalkBob)) * 0.045 : 0;
-    this.root.position.set(this.pos.x, this.pos.y + bobY, this.pos.z);
+    this.root.position.copy(this.pos);
     this.root.rotation.y = this.yaw;
 
     if (this.hitFlashTimer > 0) {
       this.hitFlashTimer -= dt;
       this.setEmissiveHex(0xff2a42, this.hitFlashTimer > 0 ? 0.55 : 0);
     }
-    if (this.recoilKick > 0) {
-      this.recoilKick = Math.max(0, this.recoilKick - dt * 0.65);
+    if (this.arrowHideTimer > 0) {
+      this.arrowHideTimer = Math.max(0, this.arrowHideTimer - dt);
     }
-    if (this.arrowReNockTimer > 0) {
-      this.arrowReNockTimer = Math.max(0, this.arrowReNockTimer - dt);
+    if (this.equipBlend < 1) {
+      this.equipBlend = Math.min(1, this.equipBlend + dt * 5.8);
     }
 
+    // Critically-damped spring physics for smooth gun/bow recoil kickback & muzzle rise
+    const springK = 165;
+    const dampC = 22;
+    this.recoilVel += (-springK * this.recoilPos - dampC * this.recoilVel) * dt;
+    this.recoilPos = THREE.MathUtils.clamp(this.recoilPos + this.recoilVel * dt, -0.02, 0.14);
+
+    this.recoilPitchVel += (-140 * this.recoilPitch - 20 * this.recoilPitchVel) * dt;
+    this.recoilPitch = THREE.MathUtils.clamp(this.recoilPitch + this.recoilPitchVel * dt, -0.04, 0.24);
+
     if (isLobby) {
-      this.playState("orc_idle");
+      this.transitionTo("orc_idle", { fade: 0.2 });
     } else if (!isDead && !isVictory) {
       if (this.actionLockTimer > 0) {
         this.actionLockTimer -= dt;
+        if (this.actionLockTimer <= 0) {
+          this.isReloadingAnim = false;
+          // Auto-chain bow_recoil smoothly into bow_draw so REX re-nocks an arrow cleanly!
+          if (this.queuedBowDraw && WEAPON_BY_ID[this.activeWeaponId].handMode === "left_bow" && !isAirborne) {
+            this.queuedBowDraw = false;
+            this.actionLockTimer = 0.36;
+            this.transitionTo("bow_draw", { fade: 0.12, restart: true, timeScale: 1.7 });
+          } else {
+            this.queuedBowDraw = false;
+          }
+        }
       } else if (!isAirborne) {
-        const mode = WEAPON_BY_ID[this.activeWeaponId].handMode;
-        const isBladeOrStaff = mode === "right_melee" || mode === "right_staff";
-        if (isCrouching) {
-          this.playState(isBladeOrStaff ? "sword_crouch" : "crouch");
-        } else if (gait === "run") {
-          this.playState(isBladeOrStaff ? "sword_run" : "run");
-        } else if (gait === "walk") {
-          this.playState(isBladeOrStaff ? "sword_run" : "walk", false, isBladeOrStaff ? 0.72 : 1.0);
-        } else {
-          this.playState(this.getIdleStateForActiveWeapon());
+        const desired = this.pickLocomotionState(input);
+        const fadeDur =
+          desired === "stand_turn_left" ||
+          desired === "stand_turn_right" ||
+          desired === "turn_left" ||
+          desired === "turn_right" ||
+          desired === "bow_crouch_turn_left" ||
+          desired === "bow_crouch_turn_right"
+            ? 0.16
+            : this.isCrouchState(desired) !== this.isCrouchState(this.currentState)
+              ? 0.22
+              : 0.18;
+
+        this.transitionTo(desired, { fade: fadeDur });
+
+        // Dynamic stride-matched animation playback speed -> ZERO foot sliding!
+        const nativeSpd = CLIP_NATIVE_SPEED[desired];
+        const activeAct = this.actions.get(this.currentState);
+        if (activeAct && nativeSpd && input.horizontalSpeed > 0.12) {
+          const targetScale = THREE.MathUtils.clamp(input.horizontalSpeed / nativeSpd, 0.58, 1.42);
+          this.smoothTimeScale = THREE.MathUtils.lerp(this.smoothTimeScale, targetScale, Math.min(1, dt * 12));
+          activeAct.setEffectiveTimeScale(this.smoothTimeScale);
+        } else if (activeAct && !nativeSpd) {
+          this.smoothTimeScale = THREE.MathUtils.lerp(this.smoothTimeScale, 1.0, Math.min(1, dt * 10));
+          if (
+            desired === "stand_turn_left" ||
+            desired === "stand_turn_right" ||
+            desired === "turn_left" ||
+            desired === "turn_right" ||
+            desired === "bow_crouch_turn_left" ||
+            desired === "bow_crouch_turn_right"
+          ) {
+            const turnScale = THREE.MathUtils.clamp(Math.abs(input.yawVelocity) * 0.65, 0.85, 1.55);
+            activeAct.setEffectiveTimeScale(turnScale);
+          } else {
+            activeAct.setEffectiveTimeScale(1.0);
+          }
         }
       }
     }
@@ -426,146 +697,230 @@ export class HeroController {
       this.mixer.update(dt);
     }
 
-    // Apply proper upper-body Archery Bow-Holding Posture when Ranger Bow is equipped in-match!
-    const def = WEAPON_BY_ID[this.activeWeaponId];
-    const isBowMode = !isLobby && !isDead && !isVictory && this.weaponContainer.visible && def.handMode === "left_bow";
-    if (isBowMode) {
-      this.applyBowArcheryPosture();
+    // Subtle, silky upper-body spine pitch aiming so REX leans naturally when aiming up/down!
+    const allowSpineAim = !isLobby && !isDead && !isVictory && !this.isReloadingAnim;
+    const targetPitch = allowSpineAim ? THREE.MathUtils.clamp(-input.camPitch * 0.42, -0.28, 0.28) : 0;
+    this.smoothSpinePitch = THREE.MathUtils.lerp(this.smoothSpinePitch, targetPitch, Math.min(1, dt * 12));
+    if (Math.abs(this.smoothSpinePitch) > 0.002) {
+      if (this.spine1Bone) {
+        this.tmpEuler.set(this.smoothSpinePitch * 0.45, 0, 0, "XYZ");
+        this.tmpRecoilQuat.setFromEuler(this.tmpEuler);
+        this.spine1Bone.quaternion.multiply(this.tmpRecoilQuat);
+      }
+      if (this.spine2Bone) {
+        this.tmpEuler.set(this.smoothSpinePitch * 0.55, 0, 0, "XYZ");
+        this.tmpRecoilQuat.setFromEuler(this.tmpEuler);
+        this.spine2Bone.quaternion.multiply(this.tmpRecoilQuat);
+      }
     }
 
     this.root.updateMatrixWorld(true);
-    this.updateWeaponPlacement(isBowMode, aimDirWorld);
+    this.updateWeaponPlacement(dt, isLobby, isDead, isVictory, input.isAds, aimDirWorld);
   }
 
   /**
-   * Sculpt REX's upper body into a proper archery draw stance after AnimationMixer updates:
-   * - Slight sideways torso twist
-   * - Left arm extended straight forward holding the Ranger Bow steady
-   * - Right arm bent back drawing the bowstring toward REX's right cheek
+   * Computes exact hand-locked weapon grip from our Blender-calibrated bone-local offsets,
+   * smoothly blended with crosshair aim during combat & critically damped for silky weapon handling.
    */
-  private applyBowArcheryPosture(): void {
-    if (this.spineBone) {
-      this.tmpEuler.set(0, -0.42, 0, "YXZ");
-      this.tmpBoneOffsetQuat.setFromEuler(this.tmpEuler);
-      this.spineBone.quaternion.multiply(this.tmpBoneOffsetQuat);
-    }
-    if (this.leftArmBone) {
-      this.tmpEuler.set(-0.22, 0.35, 0.28, "XYZ");
-      this.tmpBoneOffsetQuat.setFromEuler(this.tmpEuler);
-      this.leftArmBone.quaternion.multiply(this.tmpBoneOffsetQuat);
-    }
-    if (this.leftForeArmBone) {
-      this.tmpEuler.set(0.18, -0.15, -0.18, "XYZ");
-      this.tmpBoneOffsetQuat.setFromEuler(this.tmpEuler);
-      this.leftForeArmBone.quaternion.multiply(this.tmpBoneOffsetQuat);
-    }
-    if (this.rightArmBone) {
-      const pull = this.arrowReNockTimer > 0 ? 0.12 : 0.48;
-      this.tmpEuler.set(-0.18, -pull, -0.32, "XYZ");
-      this.tmpBoneOffsetQuat.setFromEuler(this.tmpEuler);
-      this.rightArmBone.quaternion.multiply(this.tmpBoneOffsetQuat);
-    }
-    if (this.rightForeArmBone) {
-      this.tmpEuler.set(0.25, 0.55, 0.22, "XYZ");
-      this.tmpBoneOffsetQuat.setFromEuler(this.tmpEuler);
-      this.rightForeArmBone.quaternion.multiply(this.tmpBoneOffsetQuat);
-    }
+  private computeBoneGrip(
+    bone: THREE.Object3D,
+    localPos: THREE.Vector3,
+    localQuat: THREE.Quaternion,
+    outPos: THREE.Vector3,
+    outQuat: THREE.Quaternion,
+  ): void {
+    bone.getWorldPosition(outPos);
+    bone.getWorldQuaternion(this.tmpBoneQuat);
+    this.tmpLocalPos.copy(localPos).applyQuaternion(this.tmpBoneQuat);
+    outPos.add(this.tmpLocalPos);
+    outQuat.copy(this.tmpBoneQuat).multiply(localQuat);
   }
 
-  private updateWeaponPlacement(isBowMode: boolean, aimDirWorld?: THREE.Vector3): void {
+  private updateWeaponPlacement(
+    dt: number,
+    isLobby: boolean,
+    isDead: boolean,
+    isVictory: boolean,
+    isAds: boolean,
+    aimDirWorld?: THREE.Vector3,
+  ): void {
     if (!this.activeWeaponObj || !this.rightHandBone || !this.weaponContainer.visible) {
       this.nockedArrow.visible = false;
       return;
     }
-    const def = WEAPON_BY_ID[this.activeWeaponId];
 
+    const def = WEAPON_BY_ID[this.activeWeaponId];
     this.rightHandBone.getWorldPosition(this.tmpRh);
     this.tmpFwd.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
 
     if (this.leftHandBone) {
       this.leftHandBone.getWorldPosition(this.tmpLh);
     } else {
-      this.tmpLh.copy(this.tmpRh).addScaledVector(this.tmpFwd, 0.35);
+      this.tmpLh.copy(this.tmpRh).addScaledVector(this.tmpFwd, 0.34);
     }
 
-    if (def.handMode === "two_hand_rifle" && this.leftHandBone) {
+    const inActiveAim =
+      !isLobby &&
+      !isDead &&
+      !isVictory &&
+      !this.isReloadingAnim &&
+      this.currentState !== "jump_rifle" &&
+      this.currentState !== "jump_melee" &&
+      this.currentState !== "jump_free" &&
+      this.currentState !== "hit";
+
+    if (def.handMode === "two_hand_rifle") {
       this.nockedArrow.visible = false;
-      this.tmpAim.subVectors(this.tmpLh, this.tmpRh);
-      if (this.tmpAim.lengthSq() < 0.01) {
-        this.tmpAim.copy(this.tmpFwd);
-      } else {
-        this.tmpAim.normalize();
-      }
-      if (aimDirWorld) {
-        this.tmpAim.lerp(aimDirWorld, 0.35).normalize();
-      } else {
-        this.tmpAim.lerp(this.tmpFwd, 0.25).normalize();
-      }
+      // 1. Exact Blender-calibrated RightHand pistol-grip anchor
+      this.computeBoneGrip(
+        this.rightHandBone,
+        GRIP_RIGHT_GUN_POS,
+        GRIP_RIGHT_GUN_QUAT,
+        this.tmpTargetPos,
+        this.tmpTargetQuat,
+      );
 
-      this.tmpSide.crossVectors(this.worldUp, this.tmpAim).normalize();
-      this.tmpUp.crossVectors(this.tmpAim, this.tmpSide).normalize();
-      this.tmpMat.makeBasis(this.tmpSide, this.tmpUp, this.tmpAim);
+      // 2. When aiming/firing/moving (NOT reloading!), blend cleanly onto the two-hand palm support axis + crosshair aim!
+      if (inActiveAim && this.leftHandBone) {
+        // Compute level hand-to-hand barrel axis seated right inside REX's cupped left palm
+        this.tmpAim.subVectors(this.tmpLh, this.tmpRh);
+        if (this.tmpAim.lengthSq() < 0.015) {
+          this.tmpAim.copy(this.tmpFwd);
+        } else {
+          this.tmpAim.normalize();
+        }
+        if (aimDirWorld) {
+          this.tmpAim.lerp(aimDirWorld, isAds ? 0.62 : 0.38).normalize();
+        }
+        this.tmpSide.crossVectors(this.worldUp, this.tmpAim).normalize();
+        this.tmpUp.crossVectors(this.tmpAim, this.tmpSide).normalize();
+        this.tmpMat.makeBasis(this.tmpSide, this.tmpUp, this.tmpAim);
+        this.tmpAimQuat.setFromRotationMatrix(this.tmpMat);
 
-      this.weaponContainer.position.copy(this.tmpRh);
-      this.weaponContainer.position.addScaledVector(this.tmpAim, 0.05 - this.recoilKick);
-      this.weaponContainer.position.y -= 0.03;
-      this.weaponContainer.quaternion.setFromRotationMatrix(this.tmpMat);
+        // Slerp smoothly between bone palm grip and two-hand aimed axis so hands NEVER break!
+        this.tmpTargetQuat.slerp(this.tmpAimQuat, isAds ? 0.84 : 0.68);
+        // Apply smooth spring recoil kickback & muzzle climb
+        this.tmpTargetPos.addScaledVector(this.tmpAim, -this.recoilPos);
+        if (Math.abs(this.recoilPitch) > 0.001) {
+          this.tmpEuler.set(-this.recoilPitch, 0, 0, "XYZ");
+          this.tmpRecoilQuat.setFromEuler(this.tmpEuler);
+          this.tmpTargetQuat.multiply(this.tmpRecoilQuat);
+        }
+      }
     } else if (def.handMode === "right_pistol") {
       this.nockedArrow.visible = false;
-      if (aimDirWorld) {
+      this.computeBoneGrip(
+        this.rightHandBone,
+        GRIP_RIGHT_GUN_POS,
+        GRIP_RIGHT_GUN_QUAT,
+        this.tmpTargetPos,
+        this.tmpTargetQuat,
+      );
+
+      if (inActiveAim && aimDirWorld) {
         this.tmpAim.copy(aimDirWorld).normalize();
-      } else {
-        this.tmpAim.copy(this.tmpFwd);
-      }
-      this.tmpSide.crossVectors(this.worldUp, this.tmpAim).normalize();
-      this.tmpUp.crossVectors(this.tmpAim, this.tmpSide).normalize();
-      this.tmpMat.makeBasis(this.tmpSide, this.tmpUp, this.tmpAim);
+        this.tmpSide.crossVectors(this.worldUp, this.tmpAim).normalize();
+        this.tmpUp.crossVectors(this.tmpAim, this.tmpSide).normalize();
+        this.tmpMat.makeBasis(this.tmpSide, this.tmpUp, this.tmpAim);
+        this.tmpAimQuat.setFromRotationMatrix(this.tmpMat);
 
-      this.weaponContainer.position.copy(this.tmpRh);
-      this.weaponContainer.position.addScaledVector(this.tmpAim, 0.09 - this.recoilKick);
-      this.weaponContainer.position.y += 0.02;
-      this.weaponContainer.quaternion.setFromRotationMatrix(this.tmpMat);
-    } else if (isBowMode && this.leftHandBone) {
-      // Hold Ranger Bow vertically in extended LeftHand aimed straight down the crosshair!
-      if (aimDirWorld) {
+        this.tmpTargetQuat.slerp(this.tmpAimQuat, isAds ? 0.82 : 0.56);
+        this.tmpTargetPos.addScaledVector(this.tmpAim, -this.recoilPos * 0.85);
+        if (Math.abs(this.recoilPitch) > 0.001) {
+          this.tmpEuler.set(-this.recoilPitch * 1.35, 0, 0, "XYZ");
+          this.tmpRecoilQuat.setFromEuler(this.tmpEuler);
+          this.tmpTargetQuat.multiply(this.tmpRecoilQuat);
+        }
+      }
+    } else if (def.handMode === "left_bow" && this.leftHandBone) {
+      // Exact Blender-calibrated LeftHand grip inside the emerald handguard!
+      this.computeBoneGrip(
+        this.leftHandBone,
+        GRIP_BOW_POS,
+        GRIP_BOW_QUAT,
+        this.tmpTargetPos,
+        this.tmpTargetQuat,
+      );
+
+      // Gentle aim alignment during bow_aim_idle / bow_recoil without fighting the real Mixamo arm animation
+      if (
+        inActiveAim &&
+        aimDirWorld &&
+        (this.currentState === "bow_aim_idle" || this.currentState === "bow_recoil")
+      ) {
         this.tmpAim.copy(aimDirWorld).normalize();
-      } else {
-        this.tmpAim.copy(this.tmpFwd);
+        this.tmpSide.crossVectors(this.worldUp, this.tmpAim).normalize();
+        this.tmpUp.crossVectors(this.tmpAim, this.tmpSide).normalize();
+        this.tmpMat.makeBasis(this.tmpSide, this.tmpUp, this.tmpAim);
+        this.tmpAimQuat.setFromRotationMatrix(this.tmpMat);
+        this.tmpTargetQuat.slerp(this.tmpAimQuat, isAds ? 0.55 : 0.35);
       }
-      this.tmpSide.crossVectors(this.worldUp, this.tmpAim).normalize();
-      this.tmpUp.crossVectors(this.tmpAim, this.tmpSide).normalize();
-      this.tmpMat.makeBasis(this.tmpSide, this.tmpUp, this.tmpAim);
 
-      this.weaponContainer.position.copy(this.tmpLh);
-      this.weaponContainer.position.addScaledVector(this.tmpAim, 0.07);
-      this.weaponContainer.quaternion.setFromRotationMatrix(this.tmpMat);
-
-      // Show glowing emerald nocked arrow held neatly across the bow shelf ready to shoot!
-      if (this.arrowReNockTimer <= 0) {
-        this.nockedArrow.visible = true;
-        this.nockedArrow.position.copy(this.tmpLh).addScaledVector(this.tmpAim, -0.05);
-        this.nockedArrow.quaternion.setFromRotationMatrix(this.tmpMat);
+      // Dynamic Glowing Emerald Arrow connecting REX's RightHand (bowstring fingers) -> LeftHand (arrow rest)!
+      const showArrow =
+        inActiveAim &&
+        this.arrowHideTimer <= 0 &&
+        (this.currentState === "bow_aim_idle" || this.currentState === "bow_draw");
+      if (showArrow) {
+        this.tmpAim.subVectors(this.tmpLh, this.tmpRh);
+        const drawDist = this.tmpAim.length();
+        if (drawDist > 0.14) {
+          this.tmpAim.divideScalar(drawDist);
+          this.tmpSide.crossVectors(this.worldUp, this.tmpAim).normalize();
+          this.tmpUp.crossVectors(this.tmpAim, this.tmpSide).normalize();
+          this.tmpMat.makeBasis(this.tmpSide, this.tmpUp, this.tmpAim);
+          this.nockedArrow.visible = true;
+          // Anchor arrow across LeftHand bow shelf aimed straight from RightHand bowstring -> crosshair!
+          this.nockedArrow.position.copy(this.tmpLh).addScaledVector(this.tmpAim, -0.18);
+          this.nockedArrow.quaternion.setFromRotationMatrix(this.tmpMat);
+        } else {
+          this.nockedArrow.visible = false;
+        }
       } else {
         this.nockedArrow.visible = false;
       }
     } else if (def.handMode === "right_melee") {
       this.nockedArrow.visible = false;
-      // Attach Crimson Claymore directly to REX's animated RightHand bone so real Mixamo Sword_Slash / Sword_Idle drive the blade!
-      this.rightHandBone.getWorldQuaternion(this.tmpQuat);
-      this.tmpEuler.set(Math.PI * 0.48, 0, -Math.PI * 0.5, "XYZ");
-      this.tmpBoneOffsetQuat.setFromEuler(this.tmpEuler);
-      this.weaponContainer.position.copy(this.tmpRh);
-      this.weaponContainer.quaternion.copy(this.tmpQuat).multiply(this.tmpBoneOffsetQuat);
-      this.weaponContainer.translateY(0.06);
+      // Exact Blender-verified upright Crimson Claymore grip (both hands on hilt, blade UP!)
+      this.computeBoneGrip(
+        this.rightHandBone,
+        GRIP_CLAYMORE_POS,
+        GRIP_CLAYMORE_QUAT,
+        this.tmpTargetPos,
+        this.tmpTargetQuat,
+      );
     } else {
       this.nockedArrow.visible = false;
-      // Attach Sun Cleric Staff directly to REX's animated RightHand bone so real Mixamo staffIdle / staff_Slash drive the staff!
-      this.rightHandBone.getWorldQuaternion(this.tmpQuat);
-      this.tmpEuler.set(Math.PI * 0.5, 0, -Math.PI * 0.5, "XYZ");
-      this.tmpBoneOffsetQuat.setFromEuler(this.tmpEuler);
-      this.weaponContainer.position.copy(this.tmpRh);
-      this.weaponContainer.quaternion.copy(this.tmpQuat).multiply(this.tmpBoneOffsetQuat);
+      // Exact Blender-verified upright Sun Cleric Staff grip (orb proud above shoulder!)
+      this.computeBoneGrip(
+        this.rightHandBone,
+        GRIP_STAFF_POS,
+        GRIP_STAFF_QUAT,
+        this.tmpTargetPos,
+        this.tmpTargetQuat,
+      );
     }
+
+    // Smooth weapon draw-in drop when swapping weapons
+    if (this.equipBlend < 1) {
+      const e = 1 - (1 - this.equipBlend) * (1 - this.equipBlend);
+      this.tmpTargetPos.y -= (1 - e) * 0.18;
+    }
+
+    // Silky high-speed exponential damping eliminates micro-jitter & crossfade snaps while staying locked to the hand!
+    if (!this.weaponPoseInitialized) {
+      this.smoothWeaponPos.copy(this.tmpTargetPos);
+      this.smoothWeaponQuat.copy(this.tmpTargetQuat);
+      this.weaponPoseInitialized = true;
+    } else {
+      const posAlpha = 1 - Math.exp(-dt * 42);
+      const rotAlpha = 1 - Math.exp(-dt * (this.equipBlend < 0.99 ? 16 : 28));
+      this.smoothWeaponPos.lerp(this.tmpTargetPos, posAlpha);
+      this.smoothWeaponQuat.slerp(this.tmpTargetQuat, rotAlpha);
+    }
+
+    this.weaponContainer.position.copy(this.smoothWeaponPos);
+    this.weaponContainer.quaternion.copy(this.smoothWeaponQuat);
   }
 
   getMuzzleWorldPos(out: THREE.Vector3, isCrouching = false): THREE.Vector3 {
@@ -610,8 +965,7 @@ export class HeroController {
       disposeTree(w);
     }
     this.weaponCache.clear();
-    this.nockedArrow.geometry.dispose();
-    (this.nockedArrow.material as THREE.Material).dispose();
+    disposeTree(this.nockedArrow);
     this.nockedArrow.removeFromParent();
     this.root.removeFromParent();
     this.weaponContainer.removeFromParent();
