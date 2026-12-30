@@ -144,12 +144,26 @@ const ScrollExpand = ({
     let current = 0;
     let target = 0;
     let stageH = 0;
+    let lastWinW = 0;
     let running = false;
 
-    const measure = () => {
+    const measure = (force = false) => {
       const c = propsRef.current;
-      stageH = c.useWindowScroll ? window.innerHeight : root.clientHeight;
-      if (stageH <= 0) return;
+      const winW = window.innerWidth;
+      const nextH = c.useWindowScroll ? window.innerHeight : root.clientHeight;
+      if (nextH <= 0) return;
+
+      // Ignore mobile browser URL-bar height jitters (<140px when width is unchanged) so scrolling never jumps or stalls!
+      const isAddressBarJitter =
+        !force &&
+        c.useWindowScroll &&
+        stageH > 0 &&
+        Math.abs(winW - lastWinW) < 2 &&
+        Math.abs(nextH - stageH) < 140;
+      if (isAddressBarJitter) return;
+
+      lastWinW = winW;
+      stageH = nextH;
       stage.style.height = `${stageH}px`;
       track.style.height = `${stageH * (1 + Math.max(0, c.scrollDistance) + Math.max(0, c.holdDistance))}px`;
 
@@ -197,20 +211,20 @@ const ScrollExpand = ({
     };
 
     const onResize = () => {
-      measure();
+      measure(false);
       target = readProgress();
       current = target;
       applyProgress(current);
     };
 
-    measure();
+    measure(true);
     target = readProgress();
     current = target;
     applyProgress(current);
 
     const scroller: Window | HTMLDivElement = useWindowScroll ? window : root;
     scroller.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onResize);
+    window.addEventListener("resize", onResize, { passive: true });
     const ro = new ResizeObserver(onResize);
     ro.observe(root);
 
@@ -220,7 +234,7 @@ const ScrollExpand = ({
       window.removeEventListener("resize", onResize);
       ro.disconnect();
     };
-  }, [applyProgress, useWindowScroll, startWidth, startHeight, mediaZoom, enabled]);
+  }, [applyProgress, useWindowScroll, startWidth, startHeight, mediaZoom, smoothing, enabled]);
 
   const media =
     mediaType === "video" ? (

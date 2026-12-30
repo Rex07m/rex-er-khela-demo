@@ -23,11 +23,14 @@ export function StartPage({
 }: StartPageProps) {
   const { brand, stats, game } = content;
   const [isMobile, setIsMobile] = useState(() =>
-    typeof window !== "undefined" ? window.innerWidth < 640 : false,
+    typeof window !== "undefined"
+      ? window.innerWidth < 768 || window.matchMedia("(pointer: coarse)").matches
+      : false,
   );
 
   useEffect(() => {
-    const onResize = () => setIsMobile(window.innerWidth < 640);
+    const onResize = () =>
+      setIsMobile(window.innerWidth < 768 || window.matchMedia("(pointer: coarse)").matches);
     window.addEventListener("resize", onResize, { passive: true });
     return () => window.removeEventListener("resize", onResize);
   }, []);
@@ -44,25 +47,26 @@ export function StartPage({
         <div className="start-logo-vignette" />
       </div>
 
-      {/* Interactive React Bits <ShapeGrid /> Drifting Grid Overlay */}
+      {/* Interactive React Bits <ShapeGrid /> Drifting Grid Overlay (lightweight static pass on mobile for 60fps scroll) */}
       <div className="start-shape-grid-layer" aria-hidden="true">
         <ShapeGrid
           shape="square"
-          direction="diagonal"
+          direction={isMobile ? "none" : "diagonal"}
           lineColor="rgba(255, 255, 255, 0.14)"
           hoverColor="#ff2a42"
           hoverFillColor="#ff5c72"
           fillOpacity={0.22}
-          cellSize={40}
-          speed={0.5}
+          cellSize={isMobile ? 48 : 40}
+          speed={isMobile ? 0 : 0.5}
           tiltX={0}
           tiltY={0}
           rainbow={false}
-          glow={0.46}
-          clickCascade={true}
-          intro={true}
-          fade={0.85}
-          paused={prefersReducedMotion}
+          glow={isMobile ? 0 : 0.46}
+          clickCascade={!isMobile}
+          intro={!isMobile}
+          fade={isMobile ? 0 : 0.85}
+          dpr={isMobile ? 1 : undefined}
+          paused={prefersReducedMotion || isMobile}
         />
       </div>
 
@@ -110,9 +114,9 @@ export function StartPage({
           startRadius={26}
           endRadius={0}
           mediaZoom={isMobile ? 1.0 : 1.05}
-          scrollDistance={1.05}
-          holdDistance={0.28}
-          smoothing={0.1}
+          scrollDistance={isMobile ? 0.9 : 1.05}
+          holdDistance={isMobile ? 0.2 : 0.28}
+          smoothing={isMobile ? 0 : 0.1}
           overlayScrim={0.74}
           useWindowScroll
           enabled={!prefersReducedMotion}
@@ -126,14 +130,15 @@ export function StartPage({
                   fontSize={128}
                   color="#ffffff"
                   accentColor="#2ce6ff"
-                  reveal="letter"
+                  reveal={isMobile ? "off" : "letter"}
                   dashLength={4}
                   dashGap={2}
-                  specks={15}
-                  intro="assemble"
+                  specks={isMobile ? 0 : 15}
+                  sweep={!isMobile}
+                  intro={isMobile ? "none" : "assemble"}
                   introDuration={1.15}
-                  clickKick
-                  draggable
+                  clickKick={!isMobile}
+                  draggable={!isMobile}
                   guides={false}
                 />
               </div>
@@ -153,13 +158,14 @@ export function StartPage({
                 fontSize={96}
                 color="#faf2e1"
                 accentColor="#2ce6ff"
-                reveal="letter"
+                reveal={isMobile ? "off" : "letter"}
                 dashLength={4}
                 dashGap={2}
-                specks={15}
+                specks={isMobile ? 0 : 15}
+                sweep={!isMobile}
                 intro="none"
-                clickKick
-                draggable
+                clickKick={!isMobile}
+                draggable={!isMobile}
                 guides={false}
               />
             </div>

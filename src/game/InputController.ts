@@ -23,11 +23,15 @@ export class InputController {
   private lastUnlockedX: number | null = null;
   private lastUnlockedY: number | null = null;
 
-  // Mobile dual-stick controls
+  // Mobile multi-touch controls (BGMI / Free Fire grade)
   joyX = 0;
   joyY = 0;
-  mobileFiring = false;
-  mobileSprint = false;
+  private mouseAds = false;
+  private mobileAds = false;
+  private mobileFireLeft = false;
+  private mobileFireRight = false;
+  mobileSprintLock = false;
+  mobileAutoSprint = false;
   private aimTouchId: number | null = null;
   private lastAimTouchX = 0;
   private lastAimTouchY = 0;
@@ -47,6 +51,7 @@ export class InputController {
     window.addEventListener("pointermove", this.onPointerMove);
     this.canvas.addEventListener("pointerdown", this.onPointerDown);
     window.addEventListener("pointerup", this.onPointerUp);
+    window.addEventListener("pointercancel", this.onPointerUp);
     this.canvas.addEventListener("contextmenu", this.onContextMenu);
     document.addEventListener("pointerlockchange", this.onPointerLockChange);
   }
@@ -143,8 +148,10 @@ export class InputController {
         const dy = e.clientY - this.lastAimTouchY;
         this.lastAimTouchX = e.clientX;
         this.lastAimTouchY = e.clientY;
-        this.lookDeltaX += dx * 1.45;
-        this.lookDeltaY += dy * 1.25;
+        if (Math.abs(dx) < 180 && Math.abs(dy) < 180) {
+          this.lookDeltaX += dx * 1.55;
+          this.lookDeltaY += dy * 1.3;
+        }
       }
       return;
     }
@@ -183,7 +190,8 @@ export class InputController {
     if (e.button === 0) {
       this.mouseFiring = true;
     } else if (e.button === 2) {
-      this.aimingAds = true;
+      this.mouseAds = true;
+      this.aimingAds = this.mouseAds || this.mobileAds;
     }
   };
 
@@ -198,7 +206,8 @@ export class InputController {
     if (e.button === 0) {
       this.mouseFiring = false;
     } else if (e.button === 2) {
-      this.aimingAds = false;
+      this.mouseAds = false;
+      this.aimingAds = this.mouseAds || this.mobileAds;
     }
   };
 
@@ -225,18 +234,30 @@ export class InputController {
     return { forward, right };
   }
 
-  isSprinting(): boolean {
+  isExplicitSprint(): boolean {
     const sKey = this.settings.keybinds.sprint;
     return (
-      this.mobileSprint ||
+      this.mobileSprintLock ||
       this.keys.has(sKey) ||
       (sKey === "ShiftLeft" && this.keys.has("ShiftRight"))
     );
   }
 
+  isSprinting(): boolean {
+    return this.isExplicitSprint() || this.mobileAutoSprint;
+  }
+
   isFiring(): boolean {
-    // Space is reserved strictly for Jump; desktop shoots with LMB, mobile shoots with FIRE!
-    return this.mouseFiring || this.mobileFiring;
+    // Space is reserved strictly for Jump; desktop shoots with LMB, mobile shoots with Left/Right FIRE!
+    return this.mouseFiring || this.mobileFireLeft || this.mobileFireRight;
+  }
+
+  /** Direct touch-aim injection (used by Free Fire / BGMI right-thumb Fire + Drag-Aim button!) */
+  addTouchLookDelta(dx: number, dy: number): void {
+    if (Math.abs(dx) < 180 && Math.abs(dy) < 180) {
+      this.lookDeltaX += dx * 1.55;
+      this.lookDeltaY += dy * 1.3;
+    }
   }
 
   consumeLookDelta(): { dx: number; dy: number } {
@@ -253,19 +274,37 @@ export class InputController {
     this.joyY = Math.max(-1, Math.min(1, ny));
   }
 
-  setMobileFiring(firing: boolean): void {
-    this.mobileFiring = firing;
+  setMobileFire(source: "left" | "right", firing: boolean): void {
+    if (source === "left") {
+      this.mobileFireLeft = firing;
+    } else {
+      this.mobileFireRight = firing;
+    }
   }
 
-  setMobileSprint(sprinting: boolean): void {
-    this.mobileSprint = sprinting;
+  setMobileSprintLock(locked: boolean): void {
+    this.mobileSprintLock = locked;
+  }
+
+  setMobileAutoSprint(active: boolean): void {
+    this.mobileAutoSprint = active;
+  }
+
+  setMobileAds(active: boolean): void {
+    this.mobileAds = active;
+    this.aimingAds = this.mouseAds || this.mobileAds;
   }
 
   clearAll(): void {
     this.keys.clear();
     this.mouseFiring = false;
+    this.mouseAds = false;
+    this.mobileAds = false;
     this.aimingAds = false;
-    this.mobileFiring = false;
+    this.mobileFireLeft = false;
+    this.mobileFireRight = false;
+    this.mobileSprintLock = false;
+    this.mobileAutoSprint = false;
     this.joyX = 0;
     this.joyY = 0;
     this.aimTouchId = null;
@@ -282,6 +321,7 @@ export class InputController {
     window.removeEventListener("pointermove", this.onPointerMove);
     this.canvas.removeEventListener("pointerdown", this.onPointerDown);
     window.removeEventListener("pointerup", this.onPointerUp);
+    window.removeEventListener("pointercancel", this.onPointerUp);
     this.canvas.removeEventListener("contextmenu", this.onContextMenu);
     document.removeEventListener("pointerlockchange", this.onPointerLockChange);
   }

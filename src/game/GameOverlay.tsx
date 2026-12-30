@@ -1,16 +1,22 @@
 import {
+  ArrowUp,
+  ChevronDown,
   Coins,
   Crosshair,
   Eye,
   EyeOff,
+  Flame,
+  Focus,
   Play,
   RefreshCw,
   RotateCcw,
+  RotateCw,
   Settings,
   Shield,
   Swords,
   Trophy,
   X,
+  Zap,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import "../styles/game-ui.css";
@@ -50,6 +56,10 @@ const INITIAL_HUD: ArenaHudSnapshot = {
   reloading: false,
   stance: "stand",
   adsActive: false,
+  mobileSprintLocked: false,
+  isFiring: false,
+  camYawDeg: 0,
+  camPitchDeg: 8,
   cursorLocked: false,
   crosshairSpread: 11,
   hitmarkerActive: false,
@@ -71,12 +81,19 @@ export default function GameOverlay({
 
   const [hud, setHud] = useState<ArenaHudSnapshot>(INITIAL_HUD);
   const [lobbySettingsOpen, setLobbySettingsOpen] = useState(false);
-  const [mobileSprintOn, setMobileSprintOn] = useState(false);
 
-  // Mobile virtual joystick visual knob state
+  // Mobile multi-touch refs & visual states (BGMI / Free Fire independent pointers!)
   const joyPadRef = useRef<HTMLDivElement | null>(null);
   const joyTouchIdRef = useRef<number | null>(null);
   const [knobOffset, setKnobOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [autoSprintActive, setAutoSprintActive] = useState(false);
+
+  const rightFirePointerIdRef = useRef<number | null>(null);
+  const rightFireLastPosRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [rightFireHeld, setRightFireHeld] = useState(false);
+
+  const leftFirePointerIdRef = useRef<number | null>(null);
+  const [leftFireHeld, setLeftFireHeld] = useState(false);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -102,13 +119,21 @@ export default function GameOverlay({
     void engineRef.current?.chooseLobbyWeapon(id);
   }
 
+  function safeSetPointerCapture(el: HTMLElement, pointerId: number) {
+    try {
+      el.setPointerCapture(pointerId);
+    } catch {
+      // Ignore synthetic pointer events where capture is unavailable
+    }
+  }
+
   function updateJoystickFromPointer(clientX: number, clientY: number) {
     const pad = joyPadRef.current;
     if (!pad) return;
     const rect = pad.getBoundingClientRect();
     const cx = rect.left + rect.width * 0.5;
     const cy = rect.top + rect.height * 0.5;
-    const maxR = rect.width * 0.36;
+    const maxR = rect.width * 0.38;
     let dx = clientX - cx;
     let dy = clientY - cy;
     const dist = Math.hypot(dx, dy);
@@ -116,14 +141,42 @@ export default function GameOverlay({
       dx = (dx / dist) * maxR;
       dy = (dy / dist) * maxR;
     }
+    const nx = dx / maxR;
+    const ny = dy / maxR;
+    const mag = Math.hypot(nx, ny);
+    const deadzone = 0.08;
     setKnobOffset({ x: dx, y: dy });
-    engineRef.current?.setJoystick(dx / maxR, dy / maxR);
+    if (mag < deadzone) {
+      engineRef.current?.setJoystick(0, 0);
+      setAutoSprintActive(false);
+      engineRef.current?.setMobileAutoSprint(false);
+      return;
+    }
+    engineRef.current?.setJoystick(nx, ny);
+    // BGMI / Free Fire Auto-Sprint zone: push stick straight up past 84%
+    const inSprintZone = ny < -0.84 && Math.abs(nx) < 0.55;
+    setAutoSprintActive(inSprintZone);
+    engineRef.current?.setMobileAutoSprint(inSprintZone);
   }
 
   function resetJoystick() {
     joyTouchIdRef.current = null;
     setKnobOffset({ x: 0, y: 0 });
+    setAutoSprintActive(false);
     engineRef.current?.setJoystick(0, 0);
+    engineRef.current?.setMobileAutoSprint(false);
+  }
+
+  function releaseRightFire() {
+    rightFirePointerIdRef.current = null;
+    setRightFireHeld(false);
+    engineRef.current?.setMobileFire("right", false);
+  }
+
+  function releaseLeftFire() {
+    leftFirePointerIdRef.current = null;
+    setLeftFireHeld(false);
+    engineRef.current?.setMobileFire("left", false);
   }
 
   const activeWeapon = WEAPON_BY_ID[hud.activeWeaponId];
@@ -153,7 +206,16 @@ export default function GameOverlay({
         }
       }}
     >
-      <div className="arena-root">
+      <div
+        className="arena-root"
+        data-phase={hud.phase}
+        data-stance={hud.stance}
+        data-ads={hud.adsActive ? "true" : "false"}
+        data-firing={hud.isFiring ? "true" : "false"}
+        data-sprint-lock={hud.mobileSprintLocked ? "true" : "false"}
+        data-cam-yaw={hud.camYawDeg}
+        data-cam-pitch={hud.camPitchDeg}
+      >
         {/* Dedicated imperative WebGL host (strictly isolated from React children!) */}
         <div className="arena-canvas-host" ref={hostRef} />
 
@@ -295,8 +357,8 @@ export default function GameOverlay({
         {/* ==================== IN-MATCH PUBG 3RD-PERSON HUD ==================== */}
         {hud.phase === "playing" ? (
           <>
-            {/* Center Dynamic PUBG Crosshair & Hitmarker */}
-            <div className="arena-crosshair" aria-hidden="true">
+            {/* Center Dynamic PUBG / BGMI Crosshair & Hitmarker */}
+            <div className={`arena-crosshair${hud.adsActive ? " is-ads" : ""}`} aria-hidden="true">
               <span
                 className="xhair-tick xhair-top"
                 style={{ transform: `translate(-50%, -${hud.crosshairSpread}px)` }}
@@ -424,7 +486,17 @@ export default function GameOverlay({
                   type="button"
                   className={`arena-slot-card${hud.activeSlot === "primary" ? " is-active" : ""}`}
                   aria-pressed={hud.activeSlot === "primary"}
-                  onClick={() => engineRef.current?.equipMatchSlot("primary")}
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    engineRef.current?.equipMatchSlot("primary");
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      engineRef.current?.equipMatchSlot("primary");
+                    }
+                  }}
                 >
                   <span className="arena-slot-num">{formatKeyCode(kb.primarySlot)}</span>
                   <div>
@@ -437,7 +509,17 @@ export default function GameOverlay({
                   type="button"
                   className={`arena-slot-card is-secondary${hud.activeSlot === "secondary" ? " is-active" : ""}`}
                   aria-pressed={hud.activeSlot === "secondary"}
-                  onClick={() => engineRef.current?.equipMatchSlot("secondary")}
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    engineRef.current?.equipMatchSlot("secondary");
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      engineRef.current?.equipMatchSlot("secondary");
+                    }
+                  }}
                 >
                   <span className="arena-slot-num">{formatKeyCode(kb.secondarySlot)}</span>
                   <div>
@@ -455,88 +537,200 @@ export default function GameOverlay({
               </div>
             </div>
 
-            {/* Mobile Virtual Joystick & PUBG Touch Controls */}
+            {/* BGMI / Free Fire Multi-Touch Mobile Controls */}
             <div className="arena-mobile-controls">
-              <div
-                ref={joyPadRef}
-                className="arena-joy-pad"
-                aria-label="Move virtual joystick"
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  joyTouchIdRef.current = e.pointerId;
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                  updateJoystickFromPointer(e.clientX, e.clientY);
-                }}
-                onPointerMove={(e) => {
-                  if (joyTouchIdRef.current !== e.pointerId) return;
-                  e.stopPropagation();
-                  updateJoystickFromPointer(e.clientX, e.clientY);
-                }}
-                onPointerUp={(e) => {
-                  if (joyTouchIdRef.current === e.pointerId) resetJoystick();
-                }}
-                onPointerCancel={resetJoystick}
-              >
-                <div
-                  className="arena-joy-knob"
-                  style={{ transform: `translate(${knobOffset.x}px, ${knobOffset.y}px)` }}
-                />
+              {/* Left Cluster: Secondary Fire + Sprint Lock Indicator + Virtual Movement Joystick */}
+              <div className="arena-left-cluster">
+                <button
+                  type="button"
+                  className={`arena-left-fire-btn${leftFireHeld ? " is-firing" : ""}`}
+                  aria-label="Left Fire Button"
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    leftFirePointerIdRef.current = e.pointerId;
+                    setLeftFireHeld(true);
+                    safeSetPointerCapture(e.currentTarget, e.pointerId);
+                    engineRef.current?.setMobileFire("left", true);
+                  }}
+                  onPointerUp={(e) => {
+                    if (leftFirePointerIdRef.current === e.pointerId) {
+                      e.stopPropagation();
+                      releaseLeftFire();
+                    }
+                  }}
+                  onPointerCancel={(e) => {
+                    if (leftFirePointerIdRef.current === e.pointerId) releaseLeftFire();
+                  }}
+                >
+                  <Flame size={20} aria-hidden="true" />
+                  <span>FIRE</span>
+                </button>
+
+                <div className="arena-joy-wrap">
+                  <div
+                    className={`arena-autosprint-chip${
+                      autoSprintActive || hud.mobileSprintLocked || hud.stance === "sprint" ? " is-active" : ""
+                    }`}
+                    aria-hidden="true"
+                  >
+                    <Zap size={11} />
+                    <span>{hud.mobileSprintLocked ? "SPRINT LOCK" : "SPRINT"}</span>
+                  </div>
+
+                  <div
+                    ref={joyPadRef}
+                    className={`arena-joy-pad${joyTouchIdRef.current !== null ? " is-active" : ""}`}
+                    aria-label="Move virtual joystick"
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      joyTouchIdRef.current = e.pointerId;
+                      safeSetPointerCapture(e.currentTarget, e.pointerId);
+                      updateJoystickFromPointer(e.clientX, e.clientY);
+                    }}
+                    onPointerMove={(e) => {
+                      if (joyTouchIdRef.current !== e.pointerId) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      updateJoystickFromPointer(e.clientX, e.clientY);
+                    }}
+                    onPointerUp={(e) => {
+                      if (joyTouchIdRef.current === e.pointerId) {
+                        e.stopPropagation();
+                        resetJoystick();
+                      }
+                    }}
+                    onPointerCancel={(e) => {
+                      if (joyTouchIdRef.current === e.pointerId) resetJoystick();
+                    }}
+                  >
+                    <div
+                      className="arena-joy-knob"
+                      style={{ transform: `translate3d(${knobOffset.x}px, ${knobOffset.y}px, 0)` }}
+                    />
+                  </div>
+                </div>
               </div>
 
-              <div className="arena-touch-actions">
+              {/* Right Cluster: Ergonomic BGMI / Free Fire Arc (Open gaps let thumb drag-aim freely!) */}
+              <div className="arena-right-cluster">
+                {/* RUN / SPRINT LOCK */}
                 <button
                   type="button"
-                  className="arena-mini-touch-btn"
-                  onClick={() => engineRef.current?.triggerJump()}
-                >
-                  Jump
-                </button>
-                <button
-                  type="button"
-                  className={`arena-mini-touch-btn${mobileSprintOn ? " is-toggled" : ""}`}
-                  aria-pressed={mobileSprintOn}
-                  onClick={() => {
-                    const next = !mobileSprintOn;
-                    setMobileSprintOn(next);
-                    engineRef.current?.setMobileSprint(next);
-                  }}
-                >
-                  Run
-                </button>
-                <button
-                  type="button"
-                  className={`arena-mini-touch-btn${hud.stance === "crouch" ? " is-toggled" : ""}`}
-                  aria-pressed={hud.stance === "crouch"}
-                  onClick={() => engineRef.current?.toggleCrouch()}
-                >
-                  Crouch
-                </button>
-                <button
-                  type="button"
-                  className="arena-mini-touch-btn"
-                  onClick={() => engineRef.current?.swapPrimarySecondary()}
-                >
-                  Swap
-                </button>
-                <button
-                  type="button"
-                  className="arena-mini-touch-btn"
-                  onClick={() => engineRef.current?.startReload()}
-                >
-                  Reload
-                </button>
-                <button
-                  type="button"
-                  className="arena-fire-btn"
+                  className={`arena-tac-btn arena-tac-run${
+                    hud.mobileSprintLocked || hud.stance === "sprint" ? " is-toggled-amber" : ""
+                  }`}
+                  aria-label="Toggle Sprint"
+                  aria-pressed={hud.mobileSprintLocked}
                   onPointerDown={(e) => {
+                    e.preventDefault();
                     e.stopPropagation();
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                    engineRef.current?.setMobileFiring(true);
+                    engineRef.current?.toggleMobileSprintLock();
                   }}
-                  onPointerUp={() => engineRef.current?.setMobileFiring(false)}
-                  onPointerCancel={() => engineRef.current?.setMobileFiring(false)}
                 >
-                  FIRE
+                  <Zap size={18} aria-hidden="true" />
+                  <span>RUN</span>
+                </button>
+
+                {/* RELOAD */}
+                <button
+                  type="button"
+                  className={`arena-tac-btn arena-tac-reload${hud.reloading ? " is-toggled-amber" : ""}`}
+                  aria-label="Reload Weapon"
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    engineRef.current?.startReload();
+                  }}
+                >
+                  <RotateCw size={18} aria-hidden="true" />
+                  <span>RLD</span>
+                </button>
+
+                {/* SCOPE / ADS */}
+                <button
+                  type="button"
+                  className={`arena-tac-btn arena-tac-scope${hud.adsActive ? " is-toggled" : ""}`}
+                  aria-label="Toggle Scope Aim"
+                  aria-pressed={hud.adsActive}
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    engineRef.current?.toggleMobileAds();
+                  }}
+                >
+                  <Focus size={19} aria-hidden="true" />
+                  <span>AIM</span>
+                </button>
+
+                {/* JUMP */}
+                <button
+                  type="button"
+                  className={`arena-tac-btn arena-tac-jump${hud.stance === "jump" ? " is-toggled-amber" : ""}`}
+                  aria-label="Jump"
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    engineRef.current?.triggerJump();
+                  }}
+                >
+                  <ArrowUp size={20} aria-hidden="true" />
+                  <span>JUMP</span>
+                </button>
+
+                {/* CROUCH */}
+                <button
+                  type="button"
+                  className={`arena-tac-btn arena-tac-crouch${hud.stance === "crouch" ? " is-toggled" : ""}`}
+                  aria-label="Toggle Crouch"
+                  aria-pressed={hud.stance === "crouch"}
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    engineRef.current?.toggleCrouch();
+                  }}
+                >
+                  <ChevronDown size={20} aria-hidden="true" />
+                  <span>CRCH</span>
+                </button>
+
+                {/* PRIMARY RIGHT FIRE + DRAG-AIM BUTTON (Hold & Slide Thumb to Rotate Screen While Shooting!) */}
+                <button
+                  type="button"
+                  className={`arena-fire-btn arena-right-fire-btn${rightFireHeld ? " is-firing" : ""}`}
+                  aria-label="Fire and Drag to Aim"
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    rightFirePointerIdRef.current = e.pointerId;
+                    rightFireLastPosRef.current = { x: e.clientX, y: e.clientY };
+                    setRightFireHeld(true);
+                    safeSetPointerCapture(e.currentTarget, e.pointerId);
+                    engineRef.current?.setMobileFire("right", true);
+                  }}
+                  onPointerMove={(e) => {
+                    if (rightFirePointerIdRef.current !== e.pointerId) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const dx = e.clientX - rightFireLastPosRef.current.x;
+                    const dy = e.clientY - rightFireLastPosRef.current.y;
+                    rightFireLastPosRef.current = { x: e.clientX, y: e.clientY };
+                    engineRef.current?.addTouchLookDelta(dx, dy);
+                  }}
+                  onPointerUp={(e) => {
+                    if (rightFirePointerIdRef.current === e.pointerId) {
+                      e.stopPropagation();
+                      releaseRightFire();
+                    }
+                  }}
+                  onPointerCancel={(e) => {
+                    if (rightFirePointerIdRef.current === e.pointerId) releaseRightFire();
+                  }}
+                >
+                  <Crosshair size={24} aria-hidden="true" />
+                  <span>FIRE</span>
+                  <small>DRAG AIM</small>
                 </button>
               </div>
             </div>

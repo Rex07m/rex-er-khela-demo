@@ -47,6 +47,10 @@ export interface ArenaHudSnapshot {
   reloading: boolean;
   stance: "stand" | "sprint" | "crouch" | "jump";
   adsActive: boolean;
+  mobileSprintLocked: boolean;
+  isFiring: boolean;
+  camYawDeg: number;
+  camPitchDeg: number;
   cursorLocked: boolean;
   crosshairSpread: number;
   hitmarkerActive: boolean;
@@ -159,14 +163,14 @@ export class ArenaEngine {
     const w = Math.max(container.clientWidth, 300);
     const h = Math.max(container.clientHeight, 300);
 
-    this.camera = new THREE.PerspectiveCamera(54, w / h, 0.12, 180);
+    this.camera = new THREE.PerspectiveCamera(54, w / h, 0.12, this.isLowQuality ? 125 : 180);
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: !this.isLowQuality,
       powerPreference: "high-performance",
       alpha: false,
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.isLowQuality ? 1.35 : 1.75));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.isLowQuality ? 1.05 : 1.75));
     this.renderer.setSize(w, h, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -476,6 +480,11 @@ export class ArenaEngine {
   toggleCrouch(): void {
     if (this.phase !== "playing" || !this.isGrounded) return;
     this.isCrouching = !this.isCrouching;
+    if (this.isCrouching) {
+      // Crouching immediately overrides active mobile Sprint Lock / Auto-Sprint so crouch-walking works while moving!
+      this.input.setMobileSprintLock(false);
+      this.input.setMobileAutoSprint(false);
+    }
     this.emitHud();
   }
 
@@ -485,6 +494,7 @@ export class ArenaEngine {
     if (def.magSize <= 0) return;
     const cur = this.ammoByWeapon.get(def.id) ?? def.magSize;
     if (cur >= def.magSize) return;
+    this.input.setMobileAds(false);
     this.reloadTimer = def.reloadTime;
     this.hero.triggerReload(def.reloadTime);
     this.audio.unlock();
@@ -511,12 +521,40 @@ export class ArenaEngine {
     this.input.setJoystick(nx, ny);
   }
 
-  setMobileFiring(firing: boolean): void {
-    this.input.setMobileFiring(firing);
+  setMobileFire(source: "left" | "right", firing: boolean): void {
+    if (firing) this.audio.unlock();
+    this.input.setMobileFire(source, firing);
+    this.emitHud();
   }
 
-  setMobileSprint(sprinting: boolean): void {
-    this.input.setMobileSprint(sprinting);
+  addTouchLookDelta(dx: number, dy: number): void {
+    this.input.addTouchLookDelta(dx, dy);
+  }
+
+  toggleMobileSprintLock(): void {
+    if (this.phase !== "playing") return;
+    const next = !this.input.mobileSprintLock;
+    this.input.setMobileSprintLock(next);
+    if (next) {
+      this.isCrouching = false;
+      this.input.setMobileAds(false);
+    }
+    this.emitHud();
+  }
+
+  setMobileAutoSprint(active: boolean): void {
+    this.input.setMobileAutoSprint(active);
+  }
+
+  toggleMobileAds(): void {
+    if (this.phase !== "playing") return;
+    const next = !this.input.aimingAds;
+    this.input.setMobileAds(next);
+    if (next) {
+      this.input.setMobileSprintLock(false);
+      this.input.setMobileAutoSprint(false);
+    }
+    this.emitHud();
   }
 
   private pushToast(kind: LootPickupEvent["kind"], label: string): void {
@@ -624,12 +662,12 @@ export class ArenaEngine {
       const localMove = this.input.getLocalMove();
       const inputLen = Math.hypot(localMove.forward, localMove.right);
       const hasMoveInput = inputLen > 0.05;
-      // Full 360-degree 8-directional sprinting enabled whenever Shift + ANY WASD is held (not ADS)!
-      wantsSprint = this.input.isSprinting() && hasMoveInput && !isAdsNow;
-
-      if (wantsSprint && this.isCrouching) {
+      // Explicit Sprint (Shift or mobile Run Lock) breaks crouch; joystick auto-sprint only sprints when standing!
+      const explicitSprint = this.input.isExplicitSprint() && hasMoveInput && !isAdsNow;
+      if (explicitSprint && this.isCrouching) {
         this.isCrouching = false;
       }
+      wantsSprint = hasMoveInput && !isAdsNow && !this.isCrouching && this.input.isSprinting();
 
       // Animation-calibrated world speeds matching EXACT Mixamo stride speeds measured in Blender!
       const activeMode = WEAPON_BY_ID[this.activeWeaponId].handMode;
@@ -949,7 +987,7 @@ export class ArenaEngine {
     }
 
     this.hudEmitAccum += dt;
-    if (this.hudEmitAccum >= 0.085) {
+    if (this.hudEmitAccum >= (this.isLowQuality ? 0.12 : 0.085)) {
       this.hudEmitAccum = 0;
       this.emitHud();
     }
@@ -1144,6 +1182,10 @@ export class ArenaEngine {
       reloading: this.reloadTimer > 0,
       stance: this.stance,
       adsActive: this.input.aimingAds,
+      mobileSprintLocked: this.input.mobileSprintLock,
+      isFiring: this.input.isFiring(),
+      camYawDeg: Math.round((this.camYaw * 180) / Math.PI),
+      camPitchDeg: Math.round((this.camPitch * 180) / Math.PI),
       cursorLocked: this.cursorLocked,
       crosshairSpread,
       hitmarkerActive: this.hitmarkerTimer > 0,

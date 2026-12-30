@@ -1039,6 +1039,8 @@ const TechText = ({
       wake();
     };
     const onDown = (e: PointerEvent) => {
+      // Never capture touch pointers so vertical page scrolling is never blocked on mobile!
+      if (e.pointerType === "touch") return;
       locate(e);
       pointer.inside = true;
       const s = settingsRef.current;

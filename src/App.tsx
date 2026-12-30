@@ -89,9 +89,9 @@ export function App() {
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
-  // Lenis smooth scrolling synced with GSAP ScrollTrigger (skipped under reduced motion)
+  // Lenis smooth scrolling synced with GSAP ScrollTrigger (desktop only — mobile uses native inertial scrolling!)
   useEffect(() => {
-    if (caps.prefersReducedMotion) return;
+    if (caps.prefersReducedMotion || caps.isCoarsePointer) return;
 
     const lenis = new Lenis({
       duration: 1.05,
@@ -113,13 +113,14 @@ export function App() {
       lenisRef.current = null;
       lenis.destroy();
     };
-  }, [caps.prefersReducedMotion]);
+  }, [caps.prefersReducedMotion, caps.isCoarsePointer]);
 
   const showPortfolioBackdrop = currentPage !== "start";
+  const useHero3DBackdrop = showPortfolioBackdrop && caps.webglSupported && !caps.isCoarsePointer;
 
-  // Mount interactive Three.js + Rapier 3D hero scene on Portfolio pages (disposed cleanly on Start Page)
+  // Mount interactive Three.js + Rapier 3D hero scene on desktop Portfolio pages (mobile uses fast CSS backdrop for 60fps scrolling!)
   useEffect(() => {
-    if (!showPortfolioBackdrop || !caps.webglSupported || !canvasRef.current || !content) return;
+    if (!useHero3DBackdrop || !canvasRef.current || !content) return;
 
     const manager = new HeroSceneManager(canvasRef.current, caps);
     sceneRef.current = manager;
@@ -128,7 +129,7 @@ export function App() {
       manager.dispose();
       sceneRef.current = null;
     };
-  }, [caps, content, showPortfolioBackdrop]);
+  }, [caps, content, useHero3DBackdrop]);
 
   function resetScrollToTop() {
     if (lenisRef.current) {
@@ -160,6 +161,7 @@ export function App() {
     if (
       options?.skipTransition ||
       caps.prefersReducedMotion ||
+      caps.isCoarsePointer ||
       !caps.webglSupported ||
       transitionReq
     ) {
@@ -247,7 +249,7 @@ export function App() {
           <>
             <HeroSection
               content={content}
-              webglActive={caps.webglSupported}
+              webglActive={useHero3DBackdrop}
               motionPaused={motionPaused}
               prefersReducedMotion={caps.prefersReducedMotion}
               tiltStatus={tiltStatus}
@@ -259,7 +261,7 @@ export function App() {
             />
             <PlayBannerSection
               game={content.game}
-              waveDisabled={playOpen || caps.prefersReducedMotion}
+              waveDisabled={playOpen || caps.prefersReducedMotion || caps.isCoarsePointer}
               onPlayClick={handleOpenArena}
             />
           </>
@@ -288,7 +290,7 @@ export function App() {
             />
             <PlayBannerSection
               game={content.game}
-              waveDisabled={playOpen || caps.prefersReducedMotion}
+              waveDisabled={playOpen || caps.prefersReducedMotion || caps.isCoarsePointer}
               onPlayClick={handleOpenArena}
             />
           </>
@@ -331,7 +333,7 @@ export function App() {
       </a>
 
       {currentPage !== "start" &&
-        (caps.webglSupported ? (
+        (useHero3DBackdrop ? (
           <div className="scene-backdrop" aria-hidden="true">
             <canvas ref={canvasRef} className="scene-canvas" />
           </div>
@@ -339,7 +341,7 @@ export function App() {
           <div className="scene-fallback" aria-hidden="true" />
         ))}
 
-      {currentPage !== "start" && (
+      {currentPage !== "start" && !caps.isCoarsePointer && (
         <CursorWave
           variant="ambient"
           spacing={52}

@@ -42,7 +42,7 @@ export function detectDeviceCapabilities(): DeviceCapabilities {
     webglSupported,
     prefersReducedMotion,
     isCoarsePointer,
-    maxPixelRatio: isCoarsePointer ? 1.5 : Math.min(window.devicePixelRatio || 1, 2),
+    maxPixelRatio: isCoarsePointer ? 1 : Math.min(window.devicePixelRatio || 1, 2),
     supportsDeviceOrientation: hasOrientation,
     needsOrientationPermission: typeof orientationEvent?.requestPermission === "function",
   };

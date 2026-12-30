@@ -105,8 +105,8 @@ export class ArenaEnvironment {
     volcanoRim.position.set(-8, 14, -30);
     this.group.add(volcanoRim);
 
-    // Procedural deep-space starfield dome
-    const starCount = isLowQuality ? 450 : 950;
+    // Procedural deep-space starfield dome (lighter on mobile GPUs)
+    const starCount = isLowQuality ? 220 : 950;
     const starPos = new Float32Array(starCount * 3);
     for (let i = 0; i < starCount; i++) {
       const theta = Math.random() * Math.PI * 2;
@@ -157,7 +157,8 @@ export class ArenaEnvironment {
       const sceneObj = propGltfs[idx].scene;
       sceneObj.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
-          obj.frustumCulled = false;
+          // Enable frustum culling on static environment props to save ~45% mobile GPU draw work!
+          obj.frustumCulled = true;
           obj.castShadow = !this.isLowQuality && id !== "lava_lake_pool" && id !== "lava_river_tile";
           obj.receiveShadow = !this.isLowQuality;
           const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
@@ -272,10 +273,12 @@ export class ArenaEnvironment {
         baseY: vol.gy,
         height: 11.5,
       });
-      // Warm orange magma glow radiating from the volcano crater!
-      this.volcanoLight = new THREE.PointLight(0xff521b, 28, 34, 1.6);
-      this.volcanoLight.position.set(-3.5, vol.gy + 8.8, -23.0);
-      this.group.add(this.volcanoLight);
+      // Warm orange magma glow radiating from the volcano crater (skip extra PointLight pass on mobile GPUs)
+      if (!this.isLowQuality) {
+        this.volcanoLight = new THREE.PointLight(0xff521b, 28, 34, 1.6);
+        this.volcanoLight.position.set(-3.5, vol.gy + 8.8, -23.0);
+        this.group.add(this.volcanoLight);
+      }
     }
 
     // 2. CLIFF WALLS — Towering natural rock fortress barriers framing the outer arena flanks

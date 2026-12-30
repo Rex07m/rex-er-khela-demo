@@ -312,6 +312,22 @@
   position: relative;
 }
 
+@media (max-width: 820px), (pointer: coarse) {
+  .navbar {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: rgba(4, 4, 9, 0.95);
+  }
+  .mobile-nav-panel {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .page-section {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 520px;
+  }
+}
+
 /* Hero */
 .hero-section {
   min-height: calc(100dvh - var(--nav-height));

@@ -21,6 +21,7 @@ export class HeroSceneManager {
   private paused = false;
   private disposed = false;
   private startTime = performance.now();
+  private lastRenderTime = 0;
   private tiltListening = false;
 
   constructor(
@@ -159,7 +160,11 @@ export class HeroSceneManager {
   private loop = (): void => {
     if (this.disposed || this.paused) return;
     this.rafId = requestAnimationFrame(this.loop);
-    const elapsed = (performance.now() - this.startTime) / 1000;
+    const now = performance.now();
+    // Cap ambient background 3D backdrop to 30fps on mobile phones to keep scrolling silky smooth!
+    if (this.caps.isCoarsePointer && now - this.lastRenderTime < 32) return;
+    this.lastRenderTime = now;
+    const elapsed = (now - this.startTime) / 1000;
     this.playground.step(elapsed);
     this.renderOnce();
   };

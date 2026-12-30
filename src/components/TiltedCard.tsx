@@ -407,7 +407,13 @@ const TiltedCard = ({
     };
     const onMove = (event: PointerEvent) => {
       pointer.mouse = event.pointerType === "mouse" || event.pointerType === "pen";
-      if (!pointer.inside && pointer.mouse) {
+      if (!pointer.mouse) {
+        if (press.active && Math.hypot(event.clientX - press.x, event.clientY - press.y) > FLIP_THRESHOLD) {
+          press.moved = true;
+        }
+        return;
+      }
+      if (!pointer.inside) {
         pointer.inside = true;
         const spot = locate(event, figure);
         pointer.x = spot.x;
@@ -443,30 +449,15 @@ const TiltedCard = ({
       wake();
     };
 
-    const askMotion = () => {
-      const s = settingsRef.current;
-      if (!s.gyroscope || !coarse || tilt.asked) return;
-      tilt.asked = true;
-      const Motion = window.DeviceOrientationEvent as unknown as {
-        requestPermission?: () => Promise<string>;
-      };
-      if (typeof Motion?.requestPermission === "function") {
-        Motion.requestPermission().catch(() => {});
-      }
-    };
-
     const onDown = (event: PointerEvent) => {
       press.active = true;
       press.moved = false;
       press.x = event.clientX;
       press.y = event.clientY;
       pointer.mouse = event.pointerType === "mouse" || event.pointerType === "pen";
-      if (!pointer.mouse) {
-        pointer.inside = true;
-        track(event);
+      if (pointer.mouse) {
+        wake();
       }
-      askMotion();
-      wake();
     };
     const onUp = (event: PointerEvent) => {
       if (!press.active) return;
@@ -505,17 +496,19 @@ const TiltedCard = ({
       wake();
     };
 
-    figure.addEventListener("pointerenter", onEnter);
-    figure.addEventListener("pointermove", onMove);
-    figure.addEventListener("pointerleave", onLeave);
-    figure.addEventListener("pointerdown", onDown);
+    figure.addEventListener("pointerenter", onEnter, { passive: true });
+    figure.addEventListener("pointermove", onMove, { passive: true });
+    figure.addEventListener("pointerleave", onLeave, { passive: true });
+    figure.addEventListener("pointerdown", onDown, { passive: true });
     figure.addEventListener("focus", onFocus);
     figure.addEventListener("blur", onBlur);
     window.addEventListener("pointerup", onUp, { passive: true });
     window.addEventListener("pointercancel", onCancel, { passive: true });
     window.addEventListener("pointermove", onWindowMove, { passive: true });
     document.documentElement.addEventListener("pointerleave", onWindowLeave);
-    window.addEventListener("deviceorientation", onOrientation);
+    if (!coarse) {
+      window.addEventListener("deviceorientation", onOrientation, { passive: true });
+    }
 
     const observer = new IntersectionObserver((entries) => {
       visible = entries.some((entry) => entry.isIntersecting);

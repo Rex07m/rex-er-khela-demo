@@ -65,9 +65,8 @@ export class RapierPlayground {
     }
 
     window.addEventListener("pointerdown", this.handlePointerDown, { passive: true });
-    window.addEventListener("pointermove", this.handlePointerMove, { passive: false });
-    window.addEventListener("pointerup", this.handlePointerUp);
-    window.addEventListener("pointercancel", this.handlePointerUp);
+    window.addEventListener("pointerup", this.handlePointerUp, { passive: true });
+    window.addEventListener("pointercancel", this.handlePointerUp, { passive: true });
   }
 
   private createBoundingWalls(): void {
@@ -121,6 +120,8 @@ export class RapierPlayground {
   }
 
   private handlePointerDown = (event: PointerEvent): void => {
+    // On touch devices, never hijack background pointer drags so scrolling stays 100% fluid!
+    if (event.pointerType === "touch") return;
     if (!this.world || this.draggedLink) return;
     // Never hijack clicks/touches on UI panels, navbar, forms, buttons, links, or dialogs
     const target = event.target as HTMLElement | null;
@@ -151,6 +152,7 @@ export class RapierPlayground {
 
     this.draggedLink = found;
     this.activePointerId = event.pointerId;
+    window.addEventListener("pointermove", this.handlePointerMove, { passive: false });
     document.body.style.touchAction = "none";
     document.body.style.cursor = "grabbing";
     this.onGrabStateChange?.(true);
@@ -206,6 +208,7 @@ export class RapierPlayground {
 
     this.draggedLink = null;
     this.activePointerId = null;
+    window.removeEventListener("pointermove", this.handlePointerMove);
     document.body.style.touchAction = "";
     document.body.style.cursor = "";
     this.onGrabStateChange?.(false);
