@@ -321,10 +321,7 @@ export function App() {
 
   return (
     <>
-      <GyroPigmentCursor
-        disabled={playOpen || caps.prefersReducedMotion}
-        disableGlow={currentPage === "start"}
-      />
+      <GyroPigmentCursor disabled={playOpen || caps.prefersReducedMotion} />
 
       <a href="#main-content" className="skip-link">
         Skip to content
@@ -353,7 +350,6 @@ export function App() {
           <main id="main-content">
             <StartPage
               content={content}
-              webglActive={caps.webglSupported}
               prefersReducedMotion={caps.prefersReducedMotion}
               onNavigate={navigateTo}
               onPlayClick={handleOpenArena}

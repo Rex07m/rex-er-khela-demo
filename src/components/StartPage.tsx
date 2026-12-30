@@ -2,14 +2,13 @@ import { ArrowRight, Download, Gamepad2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { PageKey } from "../lib/routes";
 import type { SiteContent } from "../types/content";
-import ParticleRays from "./ParticleRays";
 import ScrollExpand from "./ScrollExpand";
+import ShapeGrid from "./ShapeGrid";
 import TechText from "./TechText";
 import "../styles/start-page.css";
 
 interface StartPageProps {
   content: SiteContent;
-  webglActive: boolean;
   prefersReducedMotion: boolean;
   onNavigate: (page: PageKey) => void;
   onPlayClick: () => void;
@@ -17,7 +16,6 @@ interface StartPageProps {
 
 export function StartPage({
   content,
-  webglActive,
   prefersReducedMotion,
   onNavigate,
   onPlayClick,
@@ -35,7 +33,7 @@ export function StartPage({
 
   return (
     <div className="start-page start-theme-bengal">
-      {/* Bengal Heritage Full-Bleed Background (clean dark neutral scrim — zero extra radial lights) */}
+      {/* Bengal Heritage Full-Bleed Background + Restored Crimson & Cyan Ambient Lighting */}
       <div className="start-heritage-backdrop" aria-hidden="true">
         <img
           src="/assets/bengal-heritage-bg.jpg"
@@ -45,27 +43,33 @@ export function StartPage({
         <div className="start-heritage-vignette" />
       </div>
 
-      {/* SOLE Light Animation on the Starting Page: Volumetric <ParticleRays /> Spotlight */}
-      {webglActive && !prefersReducedMotion && (
-        <div className="start-rays-layer" aria-hidden="true">
-          <ParticleRays
-            color="#ff4d3d"
-            particleColor="#ff9270"
-            intensity={1.08}
-            angle={0}
-            spread={1}
-            particleCount={isMobile ? 5500 : 16500}
-            sparkle={1}
-            rippleStrength={1}
-            intro={true}
-          />
-        </div>
-      )}
+      {/* Interactive React Bits <ShapeGrid /> Drifting Grid Overlay */}
+      <div className="start-shape-grid-layer" aria-hidden="true">
+        <ShapeGrid
+          shape="square"
+          direction="diagonal"
+          lineColor="rgba(255, 255, 255, 0.12)"
+          hoverColor="#ff2a42"
+          hoverFillColor="#ff5c72"
+          fillOpacity={0.18}
+          cellSize={40}
+          speed={0.5}
+          tiltX={0}
+          tiltY={0}
+          rainbow={false}
+          glow={0.42}
+          clickCascade={true}
+          intro={true}
+          fade={0.85}
+          paused={prefersReducedMotion}
+        />
+      </div>
 
-      {/* Slim Clean Top Bar */}
+      {/* Slim Sticky Top Bar */}
       <header className="start-sticky-bar">
         <div className="container hero-container start-sticky-inner">
           <div className="start-live-pill">
+            <span className="start-live-dot" aria-hidden="true" />
             <span>{brand.brandName}</span>
           </div>
 
@@ -130,7 +134,7 @@ export function StartPage({
                   fontWeight={700}
                   fontSize={132}
                   color="#ffffff"
-                  accentColor="#ffb86c"
+                  accentColor="#2ce6ff"
                   reveal="letter"
                   dashLength={4}
                   dashGap={2}
@@ -157,7 +161,7 @@ export function StartPage({
                 fontWeight={700}
                 fontSize={96}
                 color="#faf2e1"
-                accentColor="#ffb86c"
+                accentColor="#2ce6ff"
                 reveal="letter"
                 dashLength={4}
                 dashGap={2}
