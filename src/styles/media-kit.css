@@ -1,0 +1,57 @@
+/* Media Kit Page Styles — Cream, Red & Black Dashboard Cards */
+
+.kit-metric-card {
+  position: relative;
+  border-radius: 26px;
+  padding: 24px;
+  background: linear-gradient(160deg, rgba(36, 24, 31, 0.94), rgba(17, 12, 15, 0.98));
+  border: 1px solid var(--border-glass);
+  box-shadow: var(--shadow-3d);
+  overflow: hidden;
+  transition: transform 0.25s var(--ease-spring), border-color 0.25s;
+}
+
+.kit-metric-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 22px;
+  right: 22px;
+  height: 3px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #dc2626, #faf2e1);
+}
+
+.kit-metric-card.accent-cream::before {
+  background: linear-gradient(90deg, #faf2e1, #f59e0b);
+}
+
+.kit-stamp-pill {
+  border-radius: 22px;
+  background: rgba(25, 17, 22, 0.92);
+  border: 1px solid var(--border-glass);
+  padding: 14px 20px;
+}
+
+.kit-pending-pill {
+  display: inline-block;
+  border-radius: 9999px;
+  border: 1px dashed rgba(250, 242, 225, 0.55);
+  background: rgba(220, 38, 38, 0.16);
+  padding: 6px 14px;
+  font-size: 13px;
+  color: var(--bg-cream);
+}
+
+.kit-bar-track {
+  height: 11px;
+  border-radius: 9999px;
+  background: rgba(9, 7, 9, 0.9);
+  overflow: hidden;
+  border: 1px solid rgba(250, 242, 225, 0.12);
+}
+
+.kit-bar-fill {
+  height: 100%;
+  border-radius: 9999px;
+}

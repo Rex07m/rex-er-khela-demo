@@ -1,0 +1,62 @@
+/* Portfolio Page Styles — Bengali Cream, Red & Black Showcase Cards & Modal */
+
+.portfolio-filter-pill {
+  position: relative;
+  border-radius: 9999px;
+  padding: 9px 18px;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 600;
+  border: 1px solid var(--border-glass);
+  background: rgba(25, 17, 22, 0.88);
+  color: var(--text-body);
+  cursor: pointer;
+  transition: color 0.2s, border-color 0.2s;
+}
+
+.portfolio-filter-pill.is-active {
+  color: var(--bg-cream);
+  border-color: transparent;
+}
+
+.portfolio-filter-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: linear-gradient(135deg, #ef4444, #b91c1c);
+  box-shadow: 0 6px 18px -4px rgba(220, 38, 38, 0.55);
+}
+
+.portfolio-reel-card {
+  border-radius: 28px;
+  padding: 24px;
+  background: linear-gradient(160deg, rgba(36, 24, 31, 0.92), rgba(14, 10, 12, 0.98));
+  border: 1px solid var(--border-glass);
+  box-shadow: var(--shadow-3d);
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.portfolio-modal-panel {
+  border-radius: 30px;
+  background: linear-gradient(155deg, #24181f, #110c0f);
+  border: 1px solid var(--border-red);
+  box-shadow:
+    0 32px 80px -16px rgba(0, 0, 0, 0.94),
+    0 0 44px -14px rgba(220, 38, 38, 0.42);
+}
+
+.channel-3d-tile {
+  border-radius: 26px;
+  padding: 28px;
+  border: 1px solid var(--border-glass);
+  background: linear-gradient(155deg, rgba(36, 24, 31, 0.88), rgba(17, 12, 15, 0.96));
+  box-shadow: var(--shadow-3d);
+  transition: transform 0.28s var(--ease-spring), border-color 0.25s;
+}
+
+.channel-3d-tile:hover {
+  transform: translateY(-6px);
+  border-color: var(--accent-red-glow);
+}

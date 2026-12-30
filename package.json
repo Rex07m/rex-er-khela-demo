@@ -1,0 +1,41 @@
+{
+  "name": "rex-er-khela-portfolio",
+  "version": "3.0.0",
+  "private": true,
+  "type": "module",
+  "description": "REX ER KHELA — Bengali Gaming Creator Portfolio, 3D Face Shooter Game & Separate Admin Website",
+  "scripts": {
+    "dev": "concurrently -k -n API,PUBLIC,ADMIN -c red,yellow,white \"tsx watch server/index.ts\" \"vite\" \"vite --config vite.admin.config.ts\"",
+    "dev:api": "tsx watch server/index.ts",
+    "dev:web": "vite",
+    "dev:admin": "vite --config vite.admin.config.ts",
+    "build": "vite build && vite build --config vite.admin.config.ts && tsc -p tsconfig.server.json",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.admin.json --noEmit && tsc -p tsconfig.server.json --noEmit",
+    "start": "NODE_ENV=production node dist-server/index.js",
+    "start:win": "cmd /c \"set NODE_ENV=production&& node dist-server/index.js\""
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "framer-motion": "^12.6.2",
+    "lucide-react": "^0.487.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "react-router-dom": "^7.5.0",
+    "three": "^0.175.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.3",
+    "@types/express": "^5.0.1",
+    "@types/node": "^22.14.0",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@types/three": "^0.175.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.2",
+    "tailwindcss": "^4.1.3",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.4"
+  }
+}
