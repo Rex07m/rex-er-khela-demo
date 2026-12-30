@@ -1,12 +1,16 @@
 import { Globe, Layers, User } from "lucide-react";
 import type { SiteContent } from "../types/content";
+import ProfileCard from "./ProfileCard";
 
 interface AboutSectionProps {
   brand: SiteContent["brand"];
   pillars: SiteContent["pillars"];
+  onContactClick: () => void;
 }
 
-export function AboutSection({ brand, pillars }: AboutSectionProps) {
+export function AboutSection({ brand, pillars, onContactClick }: AboutSectionProps) {
+  const cleanHandle = brand.handle.replace(/^@/, "");
+
   return (
     <section id="about" className="page-section" aria-labelledby="about-heading">
       <div className="container">
@@ -20,14 +24,31 @@ export function AboutSection({ brand, pillars }: AboutSectionProps) {
         <p className="section-subtitle">{brand.creatorStory}</p>
 
         <div className="about-grid">
-          <article className="glass-panel creator-portrait-card">
-            <img
-              src={brand.avatar}
-              alt={`${brand.creatorName} — ${brand.brandName}`}
-              className="creator-portrait-img"
-              loading="lazy"
+          <div className="about-profile-col">
+            <ProfileCard
+              name={brand.creatorName}
+              title={brand.brandName}
+              handle={cleanHandle}
+              status="Open for Collabs"
+              statusColor="#2ce6ff"
+              contactText="Contact"
+              avatarUrl={brand.avatar}
+              miniAvatarUrl="/assets/rex-creator-favicon.jpg"
+              holo={0.82}
+              glare={0.55}
+              tiltStrength={12}
+              parallax={8}
+              radius={16}
+              enableTilt={true}
+              intro={true}
+              showUserInfo={true}
+              enableMobileTilt={false}
+              theme="dark"
+              backdropColor="#191326"
+              onContactClick={onContactClick}
             />
-            <div className="meta-badges">
+
+            <div className="meta-badges" style={{ marginTop: "0.9rem" }}>
               <span className="meta-badge">{brand.primaryNiche}</span>
               <span className="meta-badge">
                 <Globe size={12} style={{ display: "inline", marginRight: 4 }} aria-hidden="true" />
@@ -35,7 +56,7 @@ export function AboutSection({ brand, pillars }: AboutSectionProps) {
               </span>
               <span className="meta-badge">{brand.region}</span>
             </div>
-          </article>
+          </div>
 
           <div className="pillars-grid">
             {pillars.map((pillar) => (

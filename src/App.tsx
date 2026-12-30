@@ -5,6 +5,7 @@ import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { AboutSection } from "./components/AboutSection";
 import { BrandWorkSection } from "./components/BrandWorkSection";
 import { ContactSection } from "./components/ContactSection";
+import { CursorWave } from "./components/CursorWave";
 import { GallerySection } from "./components/GallerySection";
 import { GyroPigmentCursor } from "./components/GyroPigmentCursor";
 import { HeroSection } from "./components/HeroSection";
@@ -124,10 +125,14 @@ export function App() {
     }, 80);
   }
 
-  function handleSelectService(serviceTitle: string) {
-    setSelectedPackage(serviceTitle);
+  function handleScrollToContact() {
     const contactEl = document.getElementById("contact");
     contactEl?.scrollIntoView({ behavior: caps.prefersReducedMotion ? "auto" : "smooth" });
+  }
+
+  function handleSelectService(serviceTitle: string) {
+    setSelectedPackage(serviceTitle);
+    handleScrollToContact();
   }
 
   if (error) {
@@ -167,6 +172,13 @@ export function App() {
         <div className="scene-fallback" aria-hidden="true" />
       )}
 
+      <CursorWave
+        variant="ambient"
+        spacing={52}
+        disabled={playOpen || caps.prefersReducedMotion}
+        className="rex-cursor-wave-ambient"
+      />
+
       <div className="site-shell">
         <Navbar brand={content.brand} onPlayClick={handleOpenArena} />
 
@@ -175,6 +187,7 @@ export function App() {
             content={content}
             webglActive={caps.webglSupported}
             motionPaused={motionPaused}
+            prefersReducedMotion={caps.prefersReducedMotion}
             tiltStatus={tiltStatus}
             onToggleMotion={handleToggleMotion}
             onEnableTilt={() => void handleEnableTilt()}
@@ -182,7 +195,11 @@ export function App() {
             onPlayClick={handleOpenArena}
           />
 
-          <AboutSection brand={content.brand} pillars={content.pillars} />
+          <AboutSection
+            brand={content.brand}
+            pillars={content.pillars}
+            onContactClick={handleScrollToContact}
+          />
 
           <StatsSection
             stats={content.stats}
@@ -201,7 +218,11 @@ export function App() {
             onSelectService={handleSelectService}
           />
 
-          <PlayBannerSection game={content.game} onPlayClick={handleOpenArena} />
+          <PlayBannerSection
+            game={content.game}
+            waveDisabled={playOpen || caps.prefersReducedMotion}
+            onPlayClick={handleOpenArena}
+          />
 
           <ContactSection
             brand={content.brand}

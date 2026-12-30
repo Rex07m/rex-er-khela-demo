@@ -8,11 +8,13 @@ import {
   Sparkles,
 } from "lucide-react";
 import type { SiteContent } from "../types/content";
+import { TextMorph } from "./TextMorph";
 
 interface HeroSectionProps {
   content: SiteContent;
   webglActive: boolean;
   motionPaused: boolean;
+  prefersReducedMotion: boolean;
   tiltStatus: "idle" | "granted" | "denied" | "unsupported";
   onToggleMotion: () => void;
   onEnableTilt: () => void;
@@ -24,6 +26,7 @@ export function HeroSection({
   content,
   webglActive,
   motionPaused,
+  prefersReducedMotion,
   tiltStatus,
   onToggleMotion,
   onEnableTilt,
@@ -31,6 +34,12 @@ export function HeroSection({
   onPlayClick,
 }: HeroSectionProps) {
   const { brand, stats, game } = content;
+  const morphWords = [
+    brand.heroHeadlineAccent,
+    "BENGALI GAMING.",
+    "VIRAL REELS.",
+    "CREATOR ARENA.",
+  ];
 
   return (
     <section id="top" className="hero-section">
@@ -43,7 +52,13 @@ export function HeroSection({
 
           <h1 className="hero-title">
             {brand.heroHeadlineTop}
-            <span className="accent">{brand.heroHeadlineAccent}</span>
+            <span className="accent">
+              <TextMorph
+                words={morphWords}
+                intervalMs={3100}
+                reducedMotion={prefersReducedMotion}
+              />
+            </span>
           </h1>
 
           <p className="hero-bengali">

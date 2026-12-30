@@ -464,3 +464,41 @@ dialog.rex-dialog::backdrop {
   fill: var(--accent-cyan);
   stroke: #ffffff;
 }
+
+/* TextMorph shared-character glide */
+.rex-text-morph {
+  display: inline-block;
+  position: relative;
+  min-height: 1.05em;
+}
+
+.rex-text-morph-track {
+  display: inline-flex;
+  flex-wrap: wrap;
+  column-gap: 0.28em;
+  row-gap: 0.04em;
+}
+
+.rex-text-morph-word {
+  display: inline-flex;
+  white-space: nowrap;
+}
+
+.rex-text-morph-char {
+  display: inline-block;
+  will-change: transform, opacity, filter;
+}
+
+/* CursorWave interactive shape ripple grid */
+.rex-cursor-wave {
+  display: block;
+  pointer-events: none;
+}
+
+.rex-cursor-wave-ambient {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+}
