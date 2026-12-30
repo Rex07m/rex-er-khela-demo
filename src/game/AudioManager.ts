@@ -3,11 +3,9 @@ import type { GameSettings } from "./settingsStore";
 import type { WeaponId } from "./weaponsData";
 
 type SoundKey =
-  | "bow_shoot"
   | "sniper_shoot"
   | "sword_slash"
   | "staff_cast"
-  | "rifle_reload"
   | "weapon_equip"
   | "pistol_shoot"
   | "shotgun_shoot"
@@ -18,11 +16,9 @@ type SoundKey =
 export type MovementGait = "idle" | "crouch" | "walk" | "run";
 
 const SOUND_URLS: Record<SoundKey, string> = {
-  bow_shoot: "/audio/bow_shoot.mp3",
   sniper_shoot: "/audio/sniper_shoot.mp3",
   sword_slash: "/audio/sword_slash.mp3",
   staff_cast: "/audio/staff_cast.mp3",
-  rifle_reload: "/audio/rifle_reload.mp3",
   weapon_equip: "/audio/weapon_equip.mp3",
   pistol_shoot: "/audio/pistol_shoot.mp3",
   shotgun_shoot: "/audio/shotgun_shoot.mp3",
@@ -53,17 +49,80 @@ export class AudioManager {
   private musicMuted = false;
   private disposed = false;
 
-  // Looping lunar gravel footsteps source (rate shifts smoothly for crouch/walk/run!)
   private footstepSource: AudioBufferSourceNode | null = null;
   private footstepGain: GainNode | null = null;
   private currentGait: MovementGait = "idle";
 
-  // Subtle procedural lunar synth ambient music loop
   private musicIntervalId: number | null = null;
   private musicStep = 0;
 
+  // Dedicated streaming HTMLAudioElement for the looping Starting Lobby Song (zero mobile RAM bloat!)
+  private lobbyAudio: HTMLAudioElement | null = null;
+  private lobbyMusicWanted = false;
+  private lobbyUnlockBound = false;
+
   constructor(settings: GameSettings) {
     this.applySettings(settings);
+    this.initLobbyAudio();
+  }
+
+  private initLobbyAudio(): void {
+    if (typeof Audio === "undefined" || this.lobbyAudio) return;
+    const el = new Audio(assetUrl("/audio/lobby_song.mp3"));
+    el.loop = true;
+    el.preload = "auto";
+    el.volume = this.musicMuted ? 0 : this.musicVolume;
+    el.muted = this.musicMuted;
+    this.lobbyAudio = el;
+  }
+
+  private readonly onLobbyGestureUnlock = (): void => {
+    if (!this.lobbyMusicWanted || this.disposed) return;
+    this.tryPlayLobbyAudio();
+  };
+
+  private tryPlayLobbyAudio(): void {
+    if (!this.lobbyAudio || this.disposed || !this.lobbyMusicWanted) return;
+    this.lobbyAudio.volume = this.musicMuted ? 0 : Math.max(0, Math.min(1, this.musicVolume));
+    this.lobbyAudio.muted = this.musicMuted;
+    const p = this.lobbyAudio.play();
+    if (p && typeof p.then === "function") {
+      p.then(() => {
+        if (this.lobbyUnlockBound) {
+          this.lobbyUnlockBound = false;
+          window.removeEventListener("pointerdown", this.onLobbyGestureUnlock);
+          window.removeEventListener("keydown", this.onLobbyGestureUnlock);
+        }
+      }).catch(() => {
+        if (!this.lobbyUnlockBound && !this.disposed) {
+          this.lobbyUnlockBound = true;
+          window.addEventListener("pointerdown", this.onLobbyGestureUnlock, { passive: true });
+          window.addEventListener("keydown", this.onLobbyGestureUnlock, { passive: true });
+        }
+      });
+    }
+  }
+
+  setLobbyMusicActive(active: boolean): void {
+    this.lobbyMusicWanted = active;
+    if (!this.lobbyAudio) this.initLobbyAudio();
+    if (!this.lobbyAudio) return;
+
+    if (active && !this.disposed) {
+      this.tryPlayLobbyAudio();
+    } else {
+      try {
+        this.lobbyAudio.pause();
+        this.lobbyAudio.currentTime = 0;
+      } catch {
+        // Ignore pause guard
+      }
+      if (this.lobbyUnlockBound) {
+        this.lobbyUnlockBound = false;
+        window.removeEventListener("pointerdown", this.onLobbyGestureUnlock);
+        window.removeEventListener("keydown", this.onLobbyGestureUnlock);
+      }
+    }
   }
 
   private ensureContext(): AudioContext | null {
@@ -102,6 +161,13 @@ export class AudioManager {
     if (this.ctx && this.musicGain) {
       this.musicGain.gain.setTargetAtTime(this.musicMuted ? 0 : this.musicVolume, this.ctx.currentTime, 0.04);
     }
+    if (this.lobbyAudio) {
+      this.lobbyAudio.volume = this.musicMuted ? 0 : Math.max(0, Math.min(1, this.musicVolume));
+      this.lobbyAudio.muted = this.musicMuted;
+      if (this.lobbyMusicWanted && !this.musicMuted && this.lobbyAudio.paused) {
+        this.tryPlayLobbyAudio();
+      }
+    }
   }
 
   async loadAll(): Promise<void> {
@@ -133,19 +199,26 @@ export class AudioManager {
 
   private startAmbientMusicLoop(): void {
     if (this.musicIntervalId !== null) return;
-    // Deep cinematic lunar-esports synth pulse (Am - F - C - G bass + soft pad)
     const bassNotes = [110, 110, 87.31, 87.31, 130.81, 130.81, 98.0, 98.0];
     const arpNotes = [220, 261.63, 329.63, 261.63, 174.61, 220, 261.63, 329.63];
 
     this.musicIntervalId = window.setInterval(() => {
-      if (this.disposed || this.musicMuted || this.musicVolume <= 0.01 || !this.ctx || !this.musicGain) return;
+      if (
+        this.disposed ||
+        this.lobbyMusicWanted ||
+        this.musicMuted ||
+        this.musicVolume <= 0.01 ||
+        !this.ctx ||
+        !this.musicGain
+      ) {
+        return;
+      }
       if (this.ctx.state !== "running") return;
 
       const now = this.ctx.currentTime;
       const idx = this.musicStep % bassNotes.length;
       this.musicStep += 1;
 
-      // Sub bass pulse
       const bassOsc = this.ctx.createOscillator();
       const bassFilter = this.ctx.createBiquadFilter();
       const bassEnv = this.ctx.createGain();
@@ -162,7 +235,6 @@ export class AudioManager {
       bassOsc.start(now);
       bassOsc.stop(now + 0.65);
 
-      // Soft lunar crystalline shimmer note every 2nd beat
       if (this.musicStep % 2 === 0) {
         const padOsc = this.ctx.createOscillator();
         const padEnv = this.ctx.createGain();
@@ -206,9 +278,8 @@ export class AudioManager {
     const buf = this.buffers.get("footsteps");
     if (!ctx || !this.sfxGain || !buf) return;
 
-    // Speed & volume synced to stride speeds: normal walk, faster 6.45 m/s sprint, slower crouch!
-    const rate = gait === "run" ? 1.58 : gait === "crouch" ? 0.68 : 1.0;
-    const vol = gait === "run" ? 0.72 : gait === "crouch" ? 0.28 : 0.48;
+    const rate = gait === "run" ? 1.24 : gait === "crouch" ? 0.62 : 0.86;
+    const vol = gait === "run" ? 0.68 : gait === "crouch" ? 0.26 : 0.46;
 
     if (!this.footstepSource || !this.footstepGain) {
       const src = ctx.createBufferSource();
@@ -276,7 +347,10 @@ export class AudioManager {
         this.playBuffer("rifle_burst", { offset: 0.04, duration: 0.45, volume: 0.65, rate: 1.04, jitter: 0.05 });
         break;
       case "assault_ak":
-        this.playBuffer("rifle_burst", { offset: 1.02, duration: 0.52, volume: 0.72, rate: 0.90, jitter: 0.04 });
+        this.playBuffer("rifle_burst", { offset: 1.02, duration: 0.52, volume: 0.72, rate: 0.9, jitter: 0.04 });
+        break;
+      case "scar_l":
+        this.playBuffer("rifle_burst", { offset: 0.48, duration: 0.46, volume: 0.68, rate: 0.97, jitter: 0.04 });
         break;
       case "smg":
         this.playBuffer("rifle_burst", { offset: 4.18, duration: 0.22, volume: 0.54, rate: 1.16, jitter: 0.06 });
@@ -289,36 +363,48 @@ export class AudioManager {
         this.playBuffer("sniper_shoot", { volume: 0.9, rate: 1.0, jitter: 0.02 });
         break;
       case "pistol":
-        this.playBuffer("pistol_shoot", { volume: 0.72, rate: 1.08, jitter: 0.05 });
+        this.playBuffer("pistol_shoot", { volume: 0.8, rate: 0.94, jitter: 0.04 });
+        break;
+      case "g18":
+        this.playBuffer("pistol_shoot", { volume: 0.6, rate: 1.22, jitter: 0.06 });
+        break;
+      case "combat_knife":
+        this.playBuffer("sword_slash", { volume: 0.68, rate: 1.38, jitter: 0.06 });
+        break;
+      case "frying_pan":
+        this.playBuffer("claymore_equip", { offset: 0.05, duration: 0.42, volume: 0.78, rate: 1.48, jitter: 0.05 });
+        break;
+      case "fire_axe":
+        this.playBuffer("sword_slash", { volume: 0.88, rate: 0.78, jitter: 0.04 });
         break;
       case "claymore":
         this.playBuffer("sword_slash", { volume: 0.82, rate: 0.96, jitter: 0.05 });
-        break;
-      case "ranger_bow":
-        // User spec: use the previous reload sound (rifle_reload.mp3) exclusively for Bow firing!
-        this.playBuffer("rifle_reload", { offset: 0.14, duration: 0.72, volume: 0.88, rate: 1.45, jitter: 0.04 });
-        break;
-      case "cleric_staff":
-        this.playBuffer("staff_cast", { volume: 0.82, rate: 1.02, jitter: 0.06 });
         break;
     }
   }
 
   playWeaponEquip(id: WeaponId): void {
-    if (id === "claymore") {
-      this.playBuffer("claymore_equip", { offset: 0, duration: 1.15, volume: 0.55, rate: 1.05, jitter: 0.03 });
-    } else if (id === "cleric_staff") {
-      this.playBuffer("staff_cast", { volume: 0.45, rate: 1.25, jitter: 0.04 });
-    } else if (id === "ranger_bow") {
-      this.playBuffer("bow_shoot", { volume: 0.45, rate: 1.1, jitter: 0.04 });
+    if (id === "claymore" || id === "fire_axe" || id === "combat_knife" || id === "frying_pan") {
+      this.playBuffer("claymore_equip", { offset: 0, duration: 1.0, volume: 0.55, rate: 1.08, jitter: 0.04 });
     } else {
       this.playBuffer("weapon_equip", { volume: 0.48, rate: 1.14, jitter: 0.04 });
     }
   }
 
+  playScopeToggle(opening: boolean): void {
+    this.playBuffer("weapon_equip", { offset: 0.02, duration: 0.12, volume: 0.28, rate: opening ? 1.55 : 1.22, jitter: 0.02 });
+  }
+
+  playDryClick(): void {
+    this.playBuffer("weapon_equip", { offset: 0.01, duration: 0.09, volume: 0.4, rate: 1.85, jitter: 0.03 });
+  }
+
+  playDodge(): void {
+    this.playBuffer("sword_slash", { offset: 0.04, duration: 0.34, volume: 0.48, rate: 1.28, jitter: 0.05 });
+  }
+
   playReload(reloadDurationSec: number, weaponId: WeaponId): void {
-    // User spec: use the gun choose/cock sound (weapon_equip.mp3) for ALL gun reloads!
-    if (weaponId === "pistol" || weaponId === "smg") {
+    if (weaponId === "pistol" || weaponId === "g18" || weaponId === "smg") {
       this.playBuffer("weapon_equip", { volume: 0.74, rate: 1.06, jitter: 0.03 });
       return;
     }
@@ -341,7 +427,7 @@ export class AudioManager {
 
   playEnemyShot(isBoss: boolean): void {
     if (isBoss) {
-      this.playBuffer("sniper_shoot", { offset: 0, duration: 0.9, volume: 0.42, rate: 0.72, jitter: 0.04 });
+      this.playBuffer("sniper_shoot", { offset: 0, duration: 0.9, volume: 0.48, rate: 0.62, jitter: 0.04 });
     } else {
       this.playBuffer("pistol_shoot", { volume: 0.34, rate: 0.86, jitter: 0.06 });
     }
@@ -349,7 +435,7 @@ export class AudioManager {
 
   playEnemyMelee(isBoss: boolean): void {
     if (isBoss) {
-      this.playBuffer("claymore_equip", { offset: 0, duration: 0.95, volume: 0.58, rate: 0.78, jitter: 0.04 });
+      this.playBuffer("shotgun_shoot", { volume: 0.72, rate: 0.56, jitter: 0.04 });
     } else {
       this.playBuffer("sword_slash", { volume: 0.55, rate: 0.88, jitter: 0.05 });
     }
@@ -364,8 +450,12 @@ export class AudioManager {
     }
   }
 
-  playPickup(kind: "medkit" | "cash" | "chest"): void {
+  playPickup(kind: "medkit" | "cash" | "chest" | "ammo"): void {
     if (this.sfxMuted || this.disposed) return;
+    if (kind === "ammo") {
+      this.playBuffer("weapon_equip", { volume: 0.68, rate: 1.24, jitter: 0.03 });
+      return;
+    }
     const ctx = this.ensureContext();
     if (!ctx || !this.sfxGain) return;
     const now = ctx.currentTime;
@@ -393,6 +483,11 @@ export class AudioManager {
 
   dispose(): void {
     this.disposed = true;
+    this.setLobbyMusicActive(false);
+    if (this.lobbyAudio) {
+      this.lobbyAudio.src = "";
+      this.lobbyAudio = null;
+    }
     this.updateFootsteps("idle");
     if (this.musicIntervalId !== null) {
       window.clearInterval(this.musicIntervalId);

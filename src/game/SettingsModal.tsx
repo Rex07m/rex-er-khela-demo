@@ -1,11 +1,13 @@
-import { Music, Play, RotateCcw, Sliders, Swords, Volume2, VolumeX, X } from "lucide-react";
+import { Crosshair, Move, Music, Play, RotateCcw, Sliders, Swords, Volume2, VolumeX, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   DEFAULT_KEYBINDS,
   KEY_ACTION_LABELS,
+  createDefaultMobileHud,
   formatKeyCode,
   type GameSettings,
   type KeyAction,
+  type MobileControlId,
 } from "./settingsStore";
 
 interface SettingsModalProps {
@@ -13,6 +15,7 @@ interface SettingsModalProps {
   inMatch: boolean;
   onChange: (next: GameSettings) => void;
   onRebindingChange: (active: boolean) => void;
+  onOpenHudEditor: () => void;
   onClose: () => void;
   onReturnLobby?: () => void;
   onRestartMatch?: () => void;
@@ -26,9 +29,11 @@ const KEY_ORDER: KeyAction[] = [
   "left",
   "right",
   "jump",
+  "dodge",
   "sprint",
   "crouch",
   "reload",
+  "useMedkit",
   "swapWeapon",
   "primarySlot",
   "secondarySlot",
@@ -41,6 +46,7 @@ export function SettingsModal({
   inMatch,
   onChange,
   onRebindingChange,
+  onOpenHudEditor,
   onClose,
   onReturnLobby,
   onRestartMatch,
@@ -97,11 +103,35 @@ export function SettingsModal({
           </button>
         </div>
 
-        {/* Sensitivity + Sound + Music Sliders */}
+        {/* Scope Toggle + Sensitivity + Sound + Music */}
         <div className="arena-settings-section">
+          <div className="arena-toggle-row">
+            <div className="arena-toggle-copy">
+              <strong>
+                <Crosshair size={14} style={{ display: "inline", verticalAlign: "-2px", marginRight: "5px" }} />
+                Toggle Scope (Right-Click)
+              </strong>
+              <span>
+                {settings.toggleScope
+                  ? "ON — Click Right Mouse once to zoom in, click again to exit scope"
+                  : "OFF — Hold Right Mouse to stay zoomed in, release to exit scope"}
+              </span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.toggleScope}
+              className={`arena-switch-btn${settings.toggleScope ? " is-on" : ""}`}
+              onClick={() => onChange({ ...settings, toggleScope: !settings.toggleScope })}
+            >
+              <span className="arena-switch-thumb" />
+              <span className="arena-switch-text">{settings.toggleScope ? "ON" : "OFF"}</span>
+            </button>
+          </div>
+
           <div className="arena-slider-row">
             <label htmlFor="arena-sens-slider">
-              Mouse Sensitivity <strong>{settings.sensitivity.toFixed(2)}x</strong>
+              Mouse / Touch Sensitivity <strong>{settings.sensitivity.toFixed(2)}x</strong>
             </label>
             <input
               id="arena-sens-slider"
@@ -144,7 +174,7 @@ export function SettingsModal({
             <div className="arena-slider-label-row">
               <label htmlFor="arena-music-slider">
                 <Music size={13} style={{ display: "inline", verticalAlign: "-2px", marginRight: "4px" }} />
-                Space Music <strong>{settings.musicMuted ? "Muted" : `${Math.round(settings.musicVolume * 100)}%`}</strong>
+                Lobby &amp; Game Music <strong>{settings.musicMuted ? "Muted" : `${Math.round(settings.musicVolume * 100)}%`}</strong>
               </label>
               <button
                 type="button"
@@ -166,6 +196,61 @@ export function SettingsModal({
               onChange={(e) => onChange({ ...settings, musicVolume: Number(e.target.value), musicMuted: false })}
             />
           </div>
+        </div>
+
+        {/* Mobile Custom Button Map & Transparency */}
+        <div className="arena-settings-section">
+          <div className="arena-slider-label-row">
+            <span className="arena-settings-subhead">Mobile Custom Button Map &amp; Transparency</span>
+            <button
+              type="button"
+              className="arena-chip-btn"
+              onClick={() =>
+                onChange({
+                  ...settings,
+                  mobileHud: createDefaultMobileHud(
+                    window.innerWidth > window.innerHeight && window.innerHeight <= 540,
+                  ),
+                })
+              }
+            >
+              Reset HUD
+            </button>
+          </div>
+
+          <div className="arena-slider-row">
+            <label htmlFor="arena-hud-opacity-slider">
+              Mobile Button Transparency <strong>{Math.round(settings.mobileHud.globalOpacity * 100)}%</strong>
+            </label>
+            <input
+              id="arena-hud-opacity-slider"
+              type="range"
+              min="0.2"
+              max="1"
+              step="0.05"
+              value={settings.mobileHud.globalOpacity}
+              onChange={(e) => {
+                const nextOpacity = Number(e.target.value);
+                const nextButtons = { ...settings.mobileHud.buttons };
+                for (const id of Object.keys(nextButtons) as MobileControlId[]) {
+                  nextButtons[id] = { ...nextButtons[id], opacity: nextOpacity };
+                }
+                onChange({
+                  ...settings,
+                  mobileHud: {
+                    ...settings.mobileHud,
+                    globalOpacity: nextOpacity,
+                    buttons: nextButtons,
+                  },
+                });
+              }}
+            />
+          </div>
+
+          <button type="button" className="btn btn-cyan arena-customize-hud-btn" onClick={onOpenHudEditor}>
+            <Move size={15} />
+            <span>Open Custom Button Map (Drag &amp; Resize)</span>
+          </button>
         </div>
 
         {/* Key Mapping Section */}

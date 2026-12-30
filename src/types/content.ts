@@ -37,6 +37,19 @@ export interface ServicePackage {
   deliverables: string[];
 }
 
+export interface YouTubeVideoInsight {
+  id: string;
+  title: string;
+  publishedAt: string;
+  thumbnail: string;
+  views: number;
+  likes: number;
+  comments: number;
+  durationSec: number;
+  isShort: boolean;
+  url: string;
+}
+
 export interface SiteContent {
   brand: {
     creatorName: string;
@@ -74,9 +87,18 @@ export interface SiteContent {
     };
     youtube: {
       snapshotLabel: string;
+      syncMode?: "manual" | "youtube-api-v3";
+      lastSyncedIso?: string | null;
+      channelId?: string | null;
+      handle?: string;
       subscribers: number;
       totalViews: number;
       videosCount: number;
+      avgRecentViews?: number | null;
+      medianRecentViews?: number | null;
+      engagementRatePct?: number | null;
+      topVideo?: YouTubeVideoInsight | null;
+      recentVideos?: YouTubeVideoInsight[];
       url: string;
     };
     formatMix: FormatMixItem[];

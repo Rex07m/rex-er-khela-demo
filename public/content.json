@@ -51,9 +51,18 @@
     },
     "youtube": {
       "snapshotLabel": "YouTube Channel · 27 Dec 2026",
+      "syncMode": "manual",
+      "lastSyncedIso": null,
+      "channelId": null,
+      "handle": "@rexerkhela",
       "subscribers": 847,
       "totalViews": 20947,
       "videosCount": 54,
+      "avgRecentViews": null,
+      "medianRecentViews": null,
+      "engagementRatePct": null,
+      "topVideo": null,
+      "recentVideos": [],
       "url": "https://www.youtube.com/@rexerkhela"
     },
     "formatMix": [

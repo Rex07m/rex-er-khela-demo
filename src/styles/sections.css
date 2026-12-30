@@ -804,6 +804,202 @@
   color: var(--text-muted);
 }
 
+.yt-mini.is-accent {
+  border-color: rgba(44, 230, 255, 0.24);
+  background: rgba(44, 230, 255, 0.06);
+}
+
+.yt-mini.is-accent strong {
+  color: var(--accent-cyan);
+}
+
+.yt-card-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.65rem;
+  margin-bottom: 0.45rem;
+}
+
+.yt-card-title-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.yt-sync-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.22rem 0.62rem;
+  border-radius: var(--radius-pill);
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  border: 1px solid rgba(44, 230, 255, 0.35);
+  background: rgba(44, 230, 255, 0.1);
+  color: var(--accent-cyan);
+}
+
+.yt-sync-pill.is-live {
+  border-color: rgba(53, 255, 141, 0.5);
+  background: rgba(53, 255, 141, 0.14);
+  color: #7dffb6;
+}
+
+.yt-derived-row {
+  margin-top: 0.7rem;
+}
+
+.yt-insights-showcase {
+  margin-top: 2rem;
+}
+
+.yt-showcase-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.yt-showcase-title {
+  margin: 0.55rem 0 0;
+  font-family: var(--font-heading);
+  font-size: clamp(1.3rem, 2.5vw, 1.75rem);
+  color: var(--accent-cream);
+}
+
+.yt-top-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.65rem 1rem;
+  border-color: rgba(255, 190, 59, 0.42);
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}
+
+.yt-top-pill:hover {
+  border-color: #ffbe3b;
+  transform: translateY(-2px);
+}
+
+.yt-top-pill small {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  letter-spacing: 0.08em;
+  color: #ffbe3b;
+}
+
+.yt-top-pill strong {
+  font-size: 0.86rem;
+  color: var(--accent-cream);
+}
+
+.yt-videos-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(265px, 1fr));
+  gap: 1rem;
+}
+
+.yt-video-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.yt-video-card:hover {
+  border-color: var(--border-crimson);
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-glass), 0 0 26px rgba(255, 42, 66, 0.22);
+}
+
+.yt-video-thumb-wrap {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: #0c0b14;
+  overflow: hidden;
+}
+
+.yt-video-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.yt-video-badge {
+  position: absolute;
+  right: 0.55rem;
+  bottom: 0.55rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  padding: 0.2rem 0.52rem;
+  border-radius: var(--radius-pill);
+  background: rgba(5, 5, 11, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--accent-cream);
+}
+
+.yt-video-badge.is-short {
+  background: rgba(255, 42, 66, 0.9);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #ffffff;
+}
+
+.yt-video-body {
+  padding: 0.95rem 1.05rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  flex: 1;
+}
+
+.yt-video-title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 0.96rem;
+  line-height: 1.3;
+  color: var(--accent-cream);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.yt-video-date {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.yt-video-metrics {
+  margin-top: auto;
+  padding-top: 0.45rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: center;
+  gap: 0.95rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.yt-video-metrics span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+}
+
 /* 3D Tilting Content Gallery & AccordionGallery */
 .gallery-accordion-wrap {
   margin-top: 2rem;

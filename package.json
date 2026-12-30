@@ -8,7 +8,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1 --port 4173",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "sync:youtube": "node scripts/sync-youtube-insights.mjs"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.14.0",

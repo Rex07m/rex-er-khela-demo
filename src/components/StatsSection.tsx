@@ -1,11 +1,31 @@
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
-import { BarChart3, ExternalLink, Youtube } from "lucide-react";
+import { BarChart3, ExternalLink, Eye, Flame, Heart, MessageCircle, Play, Radio, Youtube } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { SiteContent } from "../types/content";
 import { ProximityHeading } from "./ProximityHeading";
 
 gsap.registerPlugin(ScrollTrigger);
+
+function formatCompactDate(iso: string): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  }).format(d);
+}
+
+function formatDuration(sec: number): string {
+  if (!sec || sec <= 0) return "";
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
 
 interface StatsSectionProps {
   stats: SiteContent["stats"];
@@ -64,6 +84,9 @@ export function StatsSection({ stats, prefersReducedMotion }: StatsSectionProps)
 
   const ig = stats.instagram;
   const yt = stats.youtube;
+  const ytSynced = yt.syncMode === "youtube-api-v3";
+  const recentVideos = yt.recentVideos ?? [];
+  const topVideo = yt.topVideo ?? null;
 
   const kpis: Array<{ label: string; value: number | null; suffix?: string; sub: string }> = [
     {
@@ -153,11 +176,17 @@ export function StatsSection({ stats, prefersReducedMotion }: StatsSectionProps)
           </article>
 
           <article className="glass-panel chart-card">
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem" }}>
-              <h3 style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem" }}>
-                <Youtube size={20} color="#ff2a42" aria-hidden="true" />
-                YouTube Cross-Platform
-              </h3>
+            <div className="yt-card-header">
+              <div className="yt-card-title-group">
+                <h3 style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem", margin: 0 }}>
+                  <Youtube size={20} color="#ff2a42" aria-hidden="true" />
+                  YouTube Live Insights
+                </h3>
+                <span className={`yt-sync-pill${ytSynced ? " is-live" : ""}`}>
+                  <Radio size={11} aria-hidden="true" />
+                  {ytSynced ? "AUTO-SYNCED · 6H" : "AUTO-SYNC READY"}
+                </span>
+              </div>
               <a
                 href={yt.url}
                 target="_blank"
@@ -191,11 +220,113 @@ export function StatsSection({ stats, prefersReducedMotion }: StatsSectionProps)
               </div>
             </div>
 
+            {yt.avgRecentViews != null || yt.medianRecentViews != null || yt.engagementRatePct != null ? (
+              <div className="yt-stats-row yt-derived-row">
+                {yt.avgRecentViews != null ? (
+                  <div className="yt-mini is-accent">
+                    <strong>{yt.avgRecentViews.toLocaleString()}</strong>
+                    <span>Avg Recent Views</span>
+                  </div>
+                ) : null}
+                {yt.medianRecentViews != null ? (
+                  <div className="yt-mini is-accent">
+                    <strong>{yt.medianRecentViews.toLocaleString()}</strong>
+                    <span>Median Recent</span>
+                  </div>
+                ) : null}
+                {yt.engagementRatePct != null ? (
+                  <div className="yt-mini is-accent">
+                    <strong>{yt.engagementRatePct}%</strong>
+                    <span>YT Engagement</span>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
             <p className="chart-note" style={{ marginTop: "1rem", marginBottom: 0 }}>
-              {stats.demographics.note}
+              {ytSynced
+                ? "Automatically refreshed every 6 hours via YouTube Data API v3 + GitHub Actions."
+                : stats.demographics.note}
             </p>
           </article>
         </div>
+
+        {/* Live YouTube Top Upload & Recent Performance Showcase (populated automatically by YouTube API sync) */}
+        {recentVideos.length > 0 ? (
+          <div className="yt-insights-showcase">
+            <div className="yt-showcase-head">
+              <div>
+                <span className="eyebrow">
+                  <Youtube size={14} aria-hidden="true" />
+                  Automated YouTube Feed
+                </span>
+                <h3 className="yt-showcase-title">Latest Uploads &amp; Live Video Performance</h3>
+              </div>
+
+              {topVideo ? (
+                <a
+                  href={topVideo.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="glass-panel yt-top-pill"
+                >
+                  <Flame size={16} color="#ffbe3b" aria-hidden="true" />
+                  <div>
+                    <small>TOP RECENT UPLOAD</small>
+                    <strong>
+                      {topVideo.title.length > 42 ? `${topVideo.title.slice(0, 42)}…` : topVideo.title} ·{" "}
+                      {topVideo.views.toLocaleString()} views
+                    </strong>
+                  </div>
+                </a>
+              ) : null}
+            </div>
+
+            <div className="yt-videos-grid">
+              {recentVideos.map((vid) => (
+                <a
+                  key={vid.id}
+                  href={vid.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="glass-panel yt-video-card"
+                >
+                  <div className="yt-video-thumb-wrap">
+                    <img
+                      src={vid.thumbnail}
+                      alt={vid.title}
+                      loading="lazy"
+                      className="yt-video-thumb"
+                    />
+                    <span className={`yt-video-badge${vid.isShort ? " is-short" : ""}`}>
+                      <Play size={10} aria-hidden="true" />
+                      {vid.isShort ? "SHORT" : formatDuration(vid.durationSec) || "VIDEO"}
+                    </span>
+                  </div>
+
+                  <div className="yt-video-body">
+                    <h4 className="yt-video-title">{vid.title}</h4>
+                    <div className="yt-video-date">{formatCompactDate(vid.publishedAt)}</div>
+                    <div className="yt-video-metrics">
+                      <span>
+                        <Eye size={13} aria-hidden="true" />
+                        {vid.views.toLocaleString()}
+                      </span>
+                      <span>
+                        <Heart size={13} aria-hidden="true" />
+                        {vid.likes.toLocaleString()}
+                      </span>
+                      <span>
+                        <MessageCircle size={13} aria-hidden="true" />
+                        {vid.comments.toLocaleString()}
+                      </span>
+                    </div>
+                  </div>
+                </a>
+              ))}
+            </div>
+          </div>
+        ) : null}
       </div>
     </section>
   );

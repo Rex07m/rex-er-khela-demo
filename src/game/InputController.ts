@@ -2,12 +2,15 @@ import type { GameSettings } from "./settingsStore";
 
 export interface InputCallbacks {
   onJump: () => void;
+  onDodge: () => void;
   onReload: () => void;
+  onUseMedkit: () => void;
   onSwapSlot: () => void;
   onSelectSlot: (slot: "primary" | "secondary") => void;
   onToggleCrouch: () => void;
   onTogglePause: () => void;
   onCursorLockChange: (locked: boolean) => void;
+  onScopeChange?: (active: boolean) => void;
   isGameplayActive: () => boolean;
 }
 
@@ -17,13 +20,11 @@ export class InputController {
   aimingAds = false;
   cursorLocked = false;
 
-  // Accumulated camera mouse/touch deltas
   private lookDeltaX = 0;
   private lookDeltaY = 0;
   private lastUnlockedX: number | null = null;
   private lastUnlockedY: number | null = null;
 
-  // Mobile multi-touch controls (BGMI / Free Fire grade)
   joyX = 0;
   joyY = 0;
   private mouseAds = false;
@@ -74,12 +75,10 @@ export class InputController {
       try {
         const res = this.canvas.requestPointerLock?.() as unknown as Promise<void> | undefined;
         if (res && typeof res.catch === "function") {
-          res.catch(() => {
-            // Pointer lock may be blocked if not triggered by direct gesture
-          });
+          res.catch(() => {});
         }
       } catch {
-        // Ignore browser pointer-lock exceptions
+        // Ignore pointer lock restrictions
       }
     }
   }
@@ -122,10 +121,15 @@ export class InputController {
     } else if (code === kb.jump && !e.repeat) {
       e.preventDefault();
       this.callbacks.onJump();
+    } else if (code === kb.dodge && !e.repeat) {
+      e.preventDefault();
+      this.callbacks.onDodge();
     } else if (code === kb.crouch && !e.repeat) {
       this.callbacks.onToggleCrouch();
     } else if (code === kb.reload && !e.repeat) {
       this.callbacks.onReload();
+    } else if (code === kb.useMedkit && !e.repeat) {
+      this.callbacks.onUseMedkit();
     } else if (code === kb.swapWeapon && !e.repeat) {
       this.callbacks.onSwapSlot();
     } else if (code === kb.primarySlot && !e.repeat) {
@@ -156,7 +160,6 @@ export class InputController {
       return;
     }
 
-    // Mouse look works seamlessly BOTH when cursor is hidden/locked (X) AND smoothly when unlocked!
     if (this.cursorLocked) {
       this.lookDeltaX += e.movementX;
       this.lookDeltaY += e.movementY;
@@ -164,7 +167,6 @@ export class InputController {
       if (this.lastUnlockedX !== null && this.lastUnlockedY !== null) {
         const dx = e.clientX - this.lastUnlockedX;
         const dy = e.clientY - this.lastUnlockedY;
-        // Guard against sudden large jump when cursor re-enters viewport
         if (Math.abs(dx) < 160 && Math.abs(dy) < 160) {
           this.lookDeltaX += dx * 0.85;
           this.lookDeltaY += dy * 0.75;
@@ -190,8 +192,13 @@ export class InputController {
     if (e.button === 0) {
       this.mouseFiring = true;
     } else if (e.button === 2) {
-      this.mouseAds = true;
+      if (this.settings.toggleScope) {
+        this.mouseAds = !this.mouseAds;
+      } else {
+        this.mouseAds = true;
+      }
       this.aimingAds = this.mouseAds || this.mobileAds;
+      this.callbacks.onScopeChange?.(this.aimingAds);
     }
   };
 
@@ -205,17 +212,13 @@ export class InputController {
 
     if (e.button === 0) {
       this.mouseFiring = false;
-    } else if (e.button === 2) {
+    } else if (e.button === 2 && !this.settings.toggleScope) {
       this.mouseAds = false;
       this.aimingAds = this.mouseAds || this.mobileAds;
+      this.callbacks.onScopeChange?.(this.aimingAds);
     }
   };
 
-  /**
-   * Returns local input movement axes:
-   * - forward: +1 forward (W), -1 backward (S)
-   * - right:   +1 strafe right (D), -1 strafe left (A)
-   */
   getLocalMove(): { forward: number; right: number } {
     const kb = this.settings.keybinds;
     let forward = -this.joyY;
@@ -248,11 +251,9 @@ export class InputController {
   }
 
   isFiring(): boolean {
-    // Space is reserved strictly for Jump; desktop shoots with LMB, mobile shoots with Left/Right FIRE!
     return this.mouseFiring || this.mobileFireLeft || this.mobileFireRight;
   }
 
-  /** Direct touch-aim injection (used by Free Fire / BGMI right-thumb Fire + Drag-Aim button!) */
   addTouchLookDelta(dx: number, dy: number): void {
     if (Math.abs(dx) < 180 && Math.abs(dy) < 180) {
       this.lookDeltaX += dx * 1.55;
@@ -260,13 +261,21 @@ export class InputController {
     }
   }
 
-  consumeLookDelta(): { dx: number; dy: number } {
-    const sens = this.settings.sensitivity * (this.aimingAds ? 0.62 : 1.0);
+  consumeLookDelta(adsSensMult = 0.62): { dx: number; dy: number } {
+    const sens = this.settings.sensitivity * (this.aimingAds ? adsSensMult : 1.0);
     const dx = this.lookDeltaX * sens;
     const dy = this.lookDeltaY * sens;
     this.lookDeltaX = 0;
     this.lookDeltaY = 0;
     return { dx, dy };
+  }
+
+  exitAds(): void {
+    if (!this.mouseAds && !this.mobileAds && !this.aimingAds) return;
+    this.mouseAds = false;
+    this.mobileAds = false;
+    this.aimingAds = false;
+    this.callbacks.onScopeChange?.(false);
   }
 
   setJoystick(nx: number, ny: number): void {
