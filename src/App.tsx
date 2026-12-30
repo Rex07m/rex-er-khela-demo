@@ -9,6 +9,10 @@ import { CursorWave } from "./components/CursorWave";
 import { GallerySection } from "./components/GallerySection";
 import { GyroPigmentCursor } from "./components/GyroPigmentCursor";
 import { HeroSection } from "./components/HeroSection";
+import {
+  LiquidPageTransition,
+  type PageTransitionRequest,
+} from "./components/LiquidPageTransition";
 import { Navbar } from "./components/Navbar";
 import { PlayBannerSection } from "./components/PlayBannerSection";
 import { ServicesSection } from "./components/ServicesSection";
@@ -42,9 +46,12 @@ export function App() {
     }
     return "start";
   });
+  const [transitionReq, setTransitionReq] = useState<PageTransitionRequest | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const sceneRef = useRef<HeroSceneManager | null>(null);
+  const lenisRef = useRef<Lenis | null>(null);
+  const transitionIdRef = useRef(1);
 
   useEffect(() => {
     let active = true;
@@ -71,6 +78,7 @@ export function App() {
       smoothWheel: true,
       touchMultiplier: 1.4,
     });
+    lenisRef.current = lenis;
 
     lenis.on("scroll", ScrollTrigger.update);
     let rafId = 0;
@@ -82,6 +90,7 @@ export function App() {
 
     return () => {
       cancelAnimationFrame(rafId);
+      lenisRef.current = null;
       lenis.destroy();
     };
   }, [caps.prefersReducedMotion]);
@@ -136,25 +145,84 @@ export function App() {
     }, 80);
   }
 
+  function triggerPageTransition(params: Omit<PageTransitionRequest, "id">) {
+    if (caps.prefersReducedMotion || !caps.webglSupported || transitionReq) {
+      params.onMidpoint();
+      return;
+    }
+    transitionIdRef.current += 1;
+    setTransitionReq({ id: transitionIdRef.current, ...params });
+  }
+
   function handleEnterPortfolio(sectionId?: string) {
-    setPageView("portfolio");
-    window.setTimeout(() => {
-      if (sectionId) {
-        const targetEl = document.getElementById(sectionId);
-        targetEl?.scrollIntoView({ behavior: caps.prefersReducedMotion ? "auto" : "smooth" });
-      } else {
-        window.scrollTo({ top: 0, behavior: "auto" });
-      }
-      ScrollTrigger.refresh();
-    }, 60);
+    const labelMap: Record<string, string> = {
+      about: "ABOUT REX",
+      stats: "STATS KIT",
+      gallery: "GALLERY",
+      "brand-work": "BRAND WORK",
+      services: "PACKAGES",
+      contact: "CONTACT",
+    };
+
+    const doSwap = () => {
+      setPageView("portfolio");
+      window.setTimeout(() => {
+        if (sectionId) {
+          const targetEl = document.getElementById(sectionId);
+          if (targetEl) {
+            if (lenisRef.current) {
+              lenisRef.current.scrollTo(targetEl, { immediate: true });
+            } else {
+              targetEl.scrollIntoView({ behavior: "auto" });
+            }
+          }
+        } else {
+          if (lenisRef.current) {
+            lenisRef.current.scrollTo(0, { immediate: true });
+          } else {
+            window.scrollTo({ top: 0, behavior: "auto" });
+          }
+        }
+        ScrollTrigger.refresh();
+      }, 45);
+    };
+
+    triggerPageTransition({
+      fromTitle: "REX PLAYGROUND",
+      toTitle: sectionId ? (labelMap[sectionId] ?? "PORTFOLIO") : "PORTFOLIO",
+      fromImage: content?.brand.avatar ?? "/assets/rex-creator-optimized.jpg",
+      toImage: "/assets/rex-og.png",
+      fromBg: "#0d0814",
+      toBg: "#16070d",
+      onMidpoint: doSwap,
+    });
   }
 
   function handleOpenStartPage() {
-    setPageView("start");
-    if (window.location.hash) {
-      window.history.replaceState(null, "", window.location.pathname + window.location.search);
-    }
-    window.scrollTo({ top: 0, behavior: "auto" });
+    const doSwap = () => {
+      setPageView("start");
+      if (window.location.hash) {
+        window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      }
+      window.setTimeout(() => {
+        if (lenisRef.current) {
+          lenisRef.current.scrollTo(0, { immediate: true });
+        } else {
+          window.scrollTo({ top: 0, behavior: "auto" });
+        }
+        ScrollTrigger.refresh();
+      }, 45);
+    };
+
+    triggerPageTransition({
+      fromTitle: "PORTFOLIO",
+      toTitle: "REX PLAYGROUND",
+      fromImage: "/assets/rex-og.png",
+      toImage: content?.brand.avatar ?? "/assets/rex-creator-optimized.jpg",
+      fromBg: "#16070d",
+      toBg: "#0d0814",
+      onMidpoint: doSwap,
+    });
   }
 
   function handleScrollToContact() {
@@ -294,6 +362,14 @@ export function App() {
           </>
         )}
       </div>
+
+      {transitionReq ? (
+        <LiquidPageTransition
+          key={transitionReq.id}
+          request={transitionReq}
+          onComplete={() => setTransitionReq(null)}
+        />
+      ) : null}
 
       {playOpen ? (
         <Suspense

@@ -1,30 +1,38 @@
 /* Separate Playful Starting Page */
 .start-page {
   min-height: 100dvh;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  padding-block: clamp(1.25rem, 3.5vw, 2.5rem);
   position: relative;
+  padding-bottom: clamp(3rem, 7vw, 5.5rem);
 }
 
-.start-topbar {
+/* Sticky Top Quick-Access Bar (keeps Enter Portfolio & Play 3D 1-tap away over ScrollExpand) */
+.start-sticky-bar {
+  position: sticky;
+  top: 0;
+  z-index: 35;
+  background: rgba(3, 3, 7, 0.82);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  padding-block: 0.72rem;
+}
+
+.start-sticky-inner {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
-  margin-bottom: 1.25rem;
+  gap: 0.65rem;
 }
 
 .start-live-pill {
   display: inline-flex;
   align-items: center;
   gap: 0.55rem;
-  padding: 0.45rem 0.95rem;
+  padding: 0.42rem 0.9rem;
   border-radius: var(--radius-pill);
   border: 1px solid var(--border-glass);
-  background: rgba(6, 6, 11, 0.85);
+  background: rgba(6, 6, 11, 0.88);
   font-family: var(--font-ui);
   font-size: 0.78rem;
   font-weight: 600;
@@ -55,7 +63,87 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.55rem;
+  gap: 0.5rem;
+}
+
+.start-top-enter-btn {
+  min-height: 40px;
+  padding: 0.45rem 1.05rem;
+  font-size: 0.84rem;
+}
+
+@media (max-width: 560px) {
+  .start-hide-xs {
+    display: none;
+  }
+  .start-live-pill {
+    font-size: 0.72rem;
+    padding: 0.36rem 0.72rem;
+  }
+  .start-top-enter-btn {
+    padding: 0.42rem 0.85rem;
+    font-size: 0.8rem;
+  }
+}
+
+/* Act 1: ScrollExpand Full-Stage Intro */
+.start-expand-section {
+  position: relative;
+  width: 100%;
+}
+
+.start-expand-overlay-card {
+  max-width: min(100%, 760px);
+  padding: clamp(1.35rem, 3.5vw, 2.35rem);
+  border-radius: var(--radius-lg);
+  background: rgba(4, 4, 9, 0.76);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.78);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.start-expand-heading {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(1.8rem, 4.6vw, 3.4rem);
+  line-height: 1.05;
+  letter-spacing: -0.025em;
+  color: var(--accent-cream);
+}
+
+.start-expand-copy {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: clamp(0.92rem, 1.4vw, 1.05rem);
+}
+
+.start-expand-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.7rem;
+  margin-top: 0.35rem;
+}
+
+/* Act 2: Playful Interactive Playground Wrapper */
+.start-playground-wrap {
+  padding-top: clamp(2.5rem, 6vw, 4.5rem);
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.start-section-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
 }
 
 /* Main Wide Welcome Bento Card */
@@ -428,6 +516,74 @@
     opacity: 0;
     transform: translate(-50%, -44px) scale(1.15);
   }
+}
+
+/* Act 3: Interactive LiquidDrag Portal Section */
+.start-liquid-section {
+  margin-top: clamp(2.25rem, 5vw, 3.5rem);
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+}
+
+.start-liquid-frame {
+  width: 100%;
+  height: clamp(320px, 52vw, 500px);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.82), 0 0 42px rgba(255, 42, 66, 0.16);
+}
+
+.start-liquid-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.35rem;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(6, 6, 11, 0.88);
+  backdrop-filter: blur(18px);
+}
+
+.start-liquid-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.start-liquid-meta strong {
+  font-family: var(--font-heading);
+  font-size: 1.05rem;
+  color: var(--accent-cream);
+}
+
+.start-liquid-meta span {
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+}
+
+/* Full-Screen LiquidDrag Page Transition Overlay */
+.liquid-page-transition {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  opacity: 1;
+  transition: opacity 0.26s ease-out;
+  background: #020205;
+}
+
+.liquid-page-transition[data-phase="exiting"] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.liquid-page-transition .liquid-drag {
+  aspect-ratio: auto;
+  width: 100%;
+  height: 100%;
 }
 
 @media (min-width: 960px) {
