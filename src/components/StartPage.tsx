@@ -32,15 +32,15 @@ export function StartPage({
   }, []);
 
   return (
-    <div className="start-page start-theme-bengal">
-      {/* Deep Obsidian Ambient Backdrop with Soft Dark Bengal Heritage Glow */}
-      <div className="start-heritage-backdrop" aria-hidden="true">
+    <div className="start-page start-theme-logo">
+      {/* Full-Viewport Extended REX Logo Background + Restored Ambient Lights */}
+      <div className="start-logo-backdrop" aria-hidden="true">
         <img
-          src="/assets/bengal-heritage-noir.jpg"
+          src="/assets/rex-logo-bg-extended.jpg"
           alt=""
-          className="start-heritage-img"
+          className="start-logo-bg-img"
         />
-        <div className="start-heritage-vignette" />
+        <div className="start-logo-vignette" />
       </div>
 
       {/* Interactive React Bits <ShapeGrid /> Drifting Grid Overlay */}
@@ -48,16 +48,16 @@ export function StartPage({
         <ShapeGrid
           shape="square"
           direction="diagonal"
-          lineColor="rgba(255, 255, 255, 0.085)"
+          lineColor="rgba(255, 255, 255, 0.14)"
           hoverColor="#ff2a42"
           hoverFillColor="#ff5c72"
-          fillOpacity={0.2}
+          fillOpacity={0.22}
           cellSize={40}
           speed={0.5}
           tiltX={0}
           tiltY={0}
           rainbow={false}
-          glow={0.45}
+          glow={0.46}
           clickCascade={true}
           intro={true}
           fade={0.85}
@@ -98,41 +98,31 @@ export function StartPage({
         </div>
       </header>
 
-      {/* Single Clean Scroll-To-Expand Screen */}
+      {/* Single Clean Scroll-To-Expand Logo Showcase */}
       <section className="start-expand-section" aria-label="REX ER KHELA Starting Showcase">
         <ScrollExpand
-          src="/assets/bengal-heritage-noir.jpg"
-          alt="Dark Kolkata & Bengal Heritage — REX ER KHELA"
+          src="/assets/rex-logo-scroll-expand.jpg"
+          alt="REX ER KHELA Official Logo"
           scrollHint="Scroll to expand ↓"
-          startWidth={isMobile ? 86 : 58}
-          startHeight={isMobile ? 54 : 64}
-          startRadius={24}
+          startWidth={isMobile ? 80 : 34}
+          startHeight={isMobile ? 48 : 54}
+          startRadius={26}
           endRadius={0}
-          mediaZoom={1.16}
+          mediaZoom={isMobile ? 1.0 : 1.05}
           scrollDistance={1.05}
           holdDistance={0.28}
           smoothing={0.1}
-          overlayScrim={0.72}
+          overlayScrim={0.74}
           useWindowScroll
           enabled={!prefersReducedMotion}
           titleContent={
             <div className="start-frame-hero">
-              <div className="start-logo-emblem">
-                <img
-                  src={brand.avatar}
-                  alt={`${brand.brandName} logo`}
-                  className="start-logo-img"
-                  width={92}
-                  height={92}
-                />
-              </div>
-
               <div className="start-techtext-wrap">
                 <TechText
                   text={brand.brandName}
                   fontFamily='"Outfit", "Space Grotesk", sans-serif'
                   fontWeight={700}
-                  fontSize={132}
+                  fontSize={128}
                   color="#ffffff"
                   accentColor="#2ce6ff"
                   reveal="letter"
