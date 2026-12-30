@@ -3,6 +3,7 @@ import GlowCursor from "./GlowCursor";
 
 interface GyroPigmentCursorProps {
   disabled?: boolean;
+  disableGlow?: boolean;
 }
 
 function lerpAngle(current: number, target: number, factor: number): number {
@@ -27,7 +28,10 @@ function isTextInputTarget(el: EventTarget | null): boolean {
  * - Uses the exact requested GlowCursor settings (#5f8bff, intensity 1.3, trailWidth 3, linger 1.4, glow 1.2, clickBurst, theme="dark").
  * - Auto-disables on touch devices, reduced-motion preference, text inputs, and while Creator Arena 3D game is open.
  */
-export function GyroPigmentCursor({ disabled = false }: GyroPigmentCursorProps) {
+export function GyroPigmentCursor({
+  disabled = false,
+  disableGlow = false,
+}: GyroPigmentCursorProps) {
   const arrowRef = useRef<HTMLDivElement | null>(null);
 
   const finePointer = useMemo(() => {
@@ -175,18 +179,20 @@ export function GyroPigmentCursor({ disabled = false }: GyroPigmentCursorProps) 
 
   return (
     <>
-      <GlowCursor
-        color="#ff2a42"
-        secondaryColor="#b81128"
-        intensity={1.3}
-        trailWidth={3}
-        linger={1.4}
-        glow={1.2}
-        clickBurst
-        theme="dark"
-        enabled={active}
-        className="rex-glow-cursor-layer"
-      />
+      {!disableGlow && (
+        <GlowCursor
+          color="#ff2a42"
+          secondaryColor="#b81128"
+          intensity={1.3}
+          trailWidth={3}
+          linger={1.4}
+          glow={1.2}
+          clickBurst
+          theme="dark"
+          enabled={active}
+          className="rex-glow-cursor-layer"
+        />
+      )}
       <div ref={arrowRef} className="rex-gyro-cursor" aria-hidden="true">
         <svg width="26" height="26" viewBox="0 0 26 26" fill="none">
           <path

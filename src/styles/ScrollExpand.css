@@ -78,10 +78,11 @@
   position: absolute;
   inset: 0;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   margin: 0;
-  padding: 0 6%;
+  padding: 0 5%;
   text-align: center;
   font-family: var(--font-display, "Outfit", "Space Grotesk", sans-serif);
   font-size: var(--se-title-size);
@@ -89,7 +90,7 @@
   letter-spacing: -0.03em;
   line-height: 1;
   color: #faf2e1;
-  text-shadow: 0 6px 32px rgba(0, 0, 0, 0.78), 0 0 28px rgba(255, 42, 66, 0.45);
+  text-shadow: 0 6px 28px rgba(0, 0, 0, 0.78);
   pointer-events: none;
   will-change: opacity, transform;
 }

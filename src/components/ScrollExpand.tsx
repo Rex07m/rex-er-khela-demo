@@ -15,6 +15,7 @@ export interface ScrollExpandProps extends HTMLAttributes<HTMLDivElement> {
   poster?: string;
   alt?: string;
   title?: string;
+  titleContent?: ReactNode;
   scrollHint?: string;
   startWidth?: number;
   startHeight?: number;
@@ -36,6 +37,7 @@ const ScrollExpand = ({
   poster = "",
   alt = "",
   title = "",
+  titleContent = null,
   scrollHint = "",
   startWidth = 42,
   startHeight = 58,
@@ -113,6 +115,7 @@ const ScrollExpand = ({
       const out = smoothstep(0.4, 0.88, p);
       titleRef.current.style.opacity = `${1 - out}`;
       titleRef.current.style.transform = `translate3d(0, ${-28 * out}px, 0) scale(${1 + 0.06 * out})`;
+      titleRef.current.style.pointerEvents = out > 0.45 ? "none" : "auto";
     }
 
     if (hintRef.current) {
@@ -263,9 +266,9 @@ const ScrollExpand = ({
               </div>
             ) : null}
           </div>
-          {title ? (
+          {titleContent || title ? (
             <div ref={titleRef} className="scroll-expand__title">
-              {title}
+              {titleContent ?? title}
             </div>
           ) : null}
           {scrollHint ? (

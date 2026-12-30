@@ -2,6 +2,7 @@ import { Globe, Layers, User } from "lucide-react";
 import type { SiteContent } from "../types/content";
 import ProfileCard from "./ProfileCard";
 import { ProximityHeading } from "./ProximityHeading";
+import TiltedCard, { TiltedCardLayer } from "./TiltedCard";
 
 interface AboutSectionProps {
   brand: SiteContent["brand"];
@@ -58,15 +59,35 @@ export function AboutSection({ brand, pillars, onContactClick }: AboutSectionPro
           </div>
 
           <div className="pillars-grid">
-            {pillars.map((pillar) => (
-              <article key={pillar.title} className="glass-panel pillar-card">
-                <span className="pillar-tag">
-                  <Layers size={12} style={{ display: "inline", marginRight: 6 }} aria-hidden="true" />
-                  {pillar.tag}
-                </span>
-                <h3>{pillar.title}</h3>
-                <p>{pillar.description}</p>
-              </article>
+            {pillars.map((pillar, idx) => (
+              <TiltedCard
+                key={pillar.title}
+                altText={pillar.title}
+                showTooltip={false}
+                flipOnClick={false}
+                containerHeight="192px"
+                containerWidth="100%"
+                imageHeight="192px"
+                imageWidth="100%"
+                rotateAmplitude={8}
+                scaleOnHover={1.02}
+                glare={0.38}
+                glareColor="#2ce6ff"
+                shadow={0.48}
+                radius={20}
+                introDelay={idx * 70}
+              >
+                <div className="tc-dark-surface">
+                  <TiltedCardLayer depth={16} className="tc-content-layer">
+                    <span className="pillar-tag">
+                      <Layers size={12} style={{ display: "inline", marginRight: 6 }} aria-hidden="true" />
+                      {pillar.tag}
+                    </span>
+                    <h3 className="tc-card-title">{pillar.title}</h3>
+                    <p className="tc-card-desc">{pillar.description}</p>
+                  </TiltedCardLayer>
+                </div>
+              </TiltedCard>
             ))}
           </div>
         </div>

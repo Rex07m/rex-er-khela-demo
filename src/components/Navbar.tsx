@@ -1,31 +1,47 @@
 import { Download, Gamepad2, Menu, X } from "lucide-react";
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
+import { PAGE_ROUTES, type PageKey } from "../lib/routes";
 import type { SiteContent } from "../types/content";
 import { ProximityHeading } from "./ProximityHeading";
 
 interface NavbarProps {
   brand: SiteContent["brand"];
+  currentPage: PageKey;
+  onNavigate: (page: PageKey) => void;
   onPlayClick: () => void;
-  onStartClick?: () => void;
 }
 
-const NAV_ITEMS = [
-  { href: "#about", label: "About" },
-  { href: "#stats", label: "Stats" },
-  { href: "#gallery", label: "Gallery" },
-  { href: "#brand-work", label: "Brand Work" },
-  { href: "#services", label: "Services" },
-  { href: "#contact", label: "Contact" },
+const NAV_KEYS: PageKey[] = [
+  "start",
+  "home",
+  "about",
+  "stats",
+  "gallery",
+  "brand-work",
+  "services",
+  "contact",
 ];
 
-export function Navbar({ brand, onPlayClick, onStartClick }: NavbarProps) {
+export function Navbar({ brand, currentPage, onNavigate, onPlayClick }: NavbarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+
+  function handleNavClick(e: MouseEvent<HTMLAnchorElement>, key: PageKey) {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    setMenuOpen(false);
+    onNavigate(key);
+  }
 
   return (
     <>
       <header className="navbar">
         <div className="container navbar-inner">
-          <a href="#top" className="brand-mark" aria-label={`${brand.brandName} home`}>
+          <a
+            href={PAGE_ROUTES.home.path}
+            className="brand-mark"
+            aria-label={`${brand.brandName} home`}
+            onClick={(e) => handleNavClick(e, "home")}
+          >
             <img
               src={brand.avatar}
               alt={brand.creatorName}
@@ -52,17 +68,22 @@ export function Navbar({ brand, onPlayClick, onStartClick }: NavbarProps) {
             </span>
           </a>
 
-          <nav className="nav-links" aria-label="Primary navigation">
-            {onStartClick && (
-              <button type="button" className="nav-link-btn" onClick={onStartClick}>
-                Start
-              </button>
-            )}
-            {NAV_ITEMS.map((item) => (
-              <a key={item.href} href={item.href}>
-                {item.label}
-              </a>
-            ))}
+          <nav className="nav-links" aria-label="Primary page navigation">
+            {NAV_KEYS.map((key) => {
+              const route = PAGE_ROUTES[key];
+              const isActive = currentPage === key;
+              return (
+                <a
+                  key={key}
+                  href={route.path}
+                  className={isActive ? "is-active" : undefined}
+                  aria-current={isActive ? "page" : undefined}
+                  onClick={(e) => handleNavClick(e, key)}
+                >
+                  {route.label}
+                </a>
+              );
+            })}
           </nav>
 
           <div className="nav-actions">
@@ -100,24 +121,22 @@ export function Navbar({ brand, onPlayClick, onStartClick }: NavbarProps) {
       </header>
 
       {menuOpen && (
-        <nav id="mobile-nav-panel" className="mobile-nav-panel" aria-label="Mobile navigation">
-          {onStartClick && (
-            <button
-              type="button"
-              className="mobile-nav-btn"
-              onClick={() => {
-                setMenuOpen(false);
-                onStartClick();
-              }}
-            >
-              Start Page
-            </button>
-          )}
-          {NAV_ITEMS.map((item) => (
-            <a key={item.href} href={item.href} onClick={() => setMenuOpen(false)}>
-              {item.label}
-            </a>
-          ))}
+        <nav id="mobile-nav-panel" className="mobile-nav-panel" aria-label="Mobile page navigation">
+          {NAV_KEYS.map((key) => {
+            const route = PAGE_ROUTES[key];
+            const isActive = currentPage === key;
+            return (
+              <a
+                key={key}
+                href={route.path}
+                className={isActive ? "is-active" : undefined}
+                aria-current={isActive ? "page" : undefined}
+                onClick={(e) => handleNavClick(e, key)}
+              >
+                {route.label}
+              </a>
+            );
+          })}
           <a
             href={brand.mediaKitPdf}
             download="REX-ER-KHELA-Media-Kit.pdf"

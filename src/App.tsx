@@ -14,12 +14,14 @@ import {
   type PageTransitionRequest,
 } from "./components/LiquidPageTransition";
 import { Navbar } from "./components/Navbar";
+import { PageNavFooter } from "./components/PageNavFooter";
 import { PlayBannerSection } from "./components/PlayBannerSection";
 import { ServicesSection } from "./components/ServicesSection";
 import { StartPage } from "./components/StartPage";
 import { StatsSection } from "./components/StatsSection";
 import { detectDeviceCapabilities } from "./lib/deviceCaps";
 import { loadContent } from "./lib/loadContent";
+import { PAGE_ROUTES, resolvePageFromLocation, type PageKey } from "./lib/routes";
 import { HeroSceneManager } from "./scene/HeroSceneManager";
 import type { SiteContent } from "./types/content";
 
@@ -37,15 +39,9 @@ export function App() {
   );
   const [playOpen, setPlayOpen] = useState(false);
   const [selectedPackage, setSelectedPackage] = useState("");
-  const [pageView, setPageView] = useState<"start" | "portfolio">(() => {
-    if (typeof window !== "undefined") {
-      const hash = window.location.hash.replace(/^#/, "");
-      if (["top", "about", "stats", "gallery", "brand-work", "services", "contact"].includes(hash)) {
-        return "portfolio";
-      }
-    }
-    return "start";
-  });
+  const [currentPage, setCurrentPage] = useState<PageKey>(() =>
+    typeof window !== "undefined" ? resolvePageFromLocation(window.location) : "start",
+  );
   const [transitionReq, setTransitionReq] = useState<PageTransitionRequest | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -67,6 +63,29 @@ export function App() {
     return () => {
       active = false;
     };
+  }, []);
+
+  // Keep browser document title in sync with the active page
+  useEffect(() => {
+    document.title = PAGE_ROUTES[currentPage].docTitle;
+  }, [currentPage]);
+
+  // Sync Browser Back / Forward buttons cleanly with multi-page routes
+  useEffect(() => {
+    const onPopState = () => {
+      const next = resolvePageFromLocation(window.location);
+      setCurrentPage(next);
+      window.setTimeout(() => {
+        if (lenisRef.current) {
+          lenisRef.current.scrollTo(0, { immediate: true });
+        } else {
+          window.scrollTo({ top: 0, behavior: "auto" });
+        }
+        ScrollTrigger.refresh();
+      }, 30);
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
   // Lenis smooth scrolling synced with GSAP ScrollTrigger (skipped under reduced motion)
@@ -95,9 +114,11 @@ export function App() {
     };
   }, [caps.prefersReducedMotion]);
 
-  // Mount interactive Three.js + Rapier 3D hero scene (falls back gracefully if no WebGL)
+  const showPortfolioBackdrop = currentPage !== "start";
+
+  // Mount interactive Three.js + Rapier 3D hero scene on Portfolio pages (disposed cleanly on Start Page)
   useEffect(() => {
-    if (!caps.webglSupported || !canvasRef.current || !content) return;
+    if (!showPortfolioBackdrop || !caps.webglSupported || !canvasRef.current || !content) return;
 
     const manager = new HeroSceneManager(canvasRef.current, caps);
     sceneRef.current = manager;
@@ -106,7 +127,56 @@ export function App() {
       manager.dispose();
       sceneRef.current = null;
     };
-  }, [caps, content]);
+  }, [caps, content, showPortfolioBackdrop]);
+
+  function resetScrollToTop() {
+    if (lenisRef.current) {
+      lenisRef.current.scrollTo(0, { immediate: true });
+    } else {
+      window.scrollTo({ top: 0, behavior: "auto" });
+    }
+    ScrollTrigger.refresh();
+  }
+
+  function navigateTo(nextPage: PageKey, options?: { skipTransition?: boolean }) {
+    if (nextPage === currentPage) {
+      resetScrollToTop();
+      return;
+    }
+
+    const fromRoute = PAGE_ROUTES[currentPage];
+    const toRoute = PAGE_ROUTES[nextPage];
+
+    const commitPage = () => {
+      setCurrentPage(nextPage);
+      if (window.location.pathname !== toRoute.path || window.location.hash) {
+        window.history.pushState({ page: nextPage }, "", toRoute.path);
+      }
+      window.setTimeout(resetScrollToTop, 40);
+    };
+
+    if (
+      options?.skipTransition ||
+      caps.prefersReducedMotion ||
+      !caps.webglSupported ||
+      transitionReq
+    ) {
+      commitPage();
+      return;
+    }
+
+    transitionIdRef.current += 1;
+    setTransitionReq({
+      id: transitionIdRef.current,
+      fromTitle: fromRoute.transitionTitle,
+      toTitle: toRoute.transitionTitle,
+      fromImage: fromRoute.transitionImage,
+      toImage: toRoute.transitionImage,
+      fromBg: fromRoute.transitionBg,
+      toBg: toRoute.transitionBg,
+      onMidpoint: commitPage,
+    });
+  }
 
   function handleToggleMotion() {
     setMotionPaused((prev) => {
@@ -138,101 +208,12 @@ export function App() {
 
   function handleWorkWithMeFromArena() {
     handleExitArena();
-    setPageView("portfolio");
-    window.setTimeout(() => {
-      const contactEl = document.getElementById("contact");
-      contactEl?.scrollIntoView({ behavior: caps.prefersReducedMotion ? "auto" : "smooth" });
-    }, 80);
-  }
-
-  function triggerPageTransition(params: Omit<PageTransitionRequest, "id">) {
-    if (caps.prefersReducedMotion || !caps.webglSupported || transitionReq) {
-      params.onMidpoint();
-      return;
-    }
-    transitionIdRef.current += 1;
-    setTransitionReq({ id: transitionIdRef.current, ...params });
-  }
-
-  function handleEnterPortfolio(sectionId?: string) {
-    const labelMap: Record<string, string> = {
-      about: "ABOUT REX",
-      stats: "STATS KIT",
-      gallery: "GALLERY",
-      "brand-work": "BRAND WORK",
-      services: "PACKAGES",
-      contact: "CONTACT",
-    };
-
-    const doSwap = () => {
-      setPageView("portfolio");
-      window.setTimeout(() => {
-        if (sectionId) {
-          const targetEl = document.getElementById(sectionId);
-          if (targetEl) {
-            if (lenisRef.current) {
-              lenisRef.current.scrollTo(targetEl, { immediate: true });
-            } else {
-              targetEl.scrollIntoView({ behavior: "auto" });
-            }
-          }
-        } else {
-          if (lenisRef.current) {
-            lenisRef.current.scrollTo(0, { immediate: true });
-          } else {
-            window.scrollTo({ top: 0, behavior: "auto" });
-          }
-        }
-        ScrollTrigger.refresh();
-      }, 45);
-    };
-
-    triggerPageTransition({
-      fromTitle: "REX PLAYGROUND",
-      toTitle: sectionId ? (labelMap[sectionId] ?? "PORTFOLIO") : "PORTFOLIO",
-      fromImage: content?.brand.avatar ?? "/assets/rex-creator-optimized.jpg",
-      toImage: "/assets/rex-og.png",
-      fromBg: "#0d0814",
-      toBg: "#16070d",
-      onMidpoint: doSwap,
-    });
-  }
-
-  function handleOpenStartPage() {
-    const doSwap = () => {
-      setPageView("start");
-      if (window.location.hash) {
-        window.history.replaceState(null, "", window.location.pathname + window.location.search);
-      }
-      window.setTimeout(() => {
-        if (lenisRef.current) {
-          lenisRef.current.scrollTo(0, { immediate: true });
-        } else {
-          window.scrollTo({ top: 0, behavior: "auto" });
-        }
-        ScrollTrigger.refresh();
-      }, 45);
-    };
-
-    triggerPageTransition({
-      fromTitle: "PORTFOLIO",
-      toTitle: "REX PLAYGROUND",
-      fromImage: "/assets/rex-og.png",
-      toImage: content?.brand.avatar ?? "/assets/rex-creator-optimized.jpg",
-      fromBg: "#16070d",
-      toBg: "#0d0814",
-      onMidpoint: doSwap,
-    });
-  }
-
-  function handleScrollToContact() {
-    const contactEl = document.getElementById("contact");
-    contactEl?.scrollIntoView({ behavior: caps.prefersReducedMotion ? "auto" : "smooth" });
+    navigateTo("contact");
   }
 
   function handleSelectService(serviceTitle: string) {
     setSelectedPackage(serviceTitle);
-    handleScrollToContact();
+    navigateTo("contact");
   }
 
   if (error) {
@@ -256,97 +237,143 @@ export function App() {
     );
   }
 
+  function renderCategoryPage() {
+    if (!content) return null;
+    switch (currentPage) {
+      case "home":
+        return (
+          <>
+            <HeroSection
+              content={content}
+              webglActive={caps.webglSupported}
+              motionPaused={motionPaused}
+              prefersReducedMotion={caps.prefersReducedMotion}
+              tiltStatus={tiltStatus}
+              onToggleMotion={handleToggleMotion}
+              onEnableTilt={() => void handleEnableTilt()}
+              onBounceShapes={handleBounceShapes}
+              onPlayClick={handleOpenArena}
+              onNavigate={navigateTo}
+            />
+            <PlayBannerSection
+              game={content.game}
+              waveDisabled={playOpen || caps.prefersReducedMotion}
+              onPlayClick={handleOpenArena}
+            />
+          </>
+        );
+      case "about":
+        return (
+          <AboutSection
+            brand={content.brand}
+            pillars={content.pillars}
+            onContactClick={() => navigateTo("contact")}
+          />
+        );
+      case "stats":
+        return (
+          <StatsSection
+            stats={content.stats}
+            prefersReducedMotion={caps.prefersReducedMotion}
+          />
+        );
+      case "gallery":
+        return (
+          <>
+            <GallerySection
+              items={content.gallery}
+              prefersReducedMotion={caps.prefersReducedMotion}
+            />
+            <PlayBannerSection
+              game={content.game}
+              waveDisabled={playOpen || caps.prefersReducedMotion}
+              onPlayClick={handleOpenArena}
+            />
+          </>
+        );
+      case "brand-work":
+        return (
+          <BrandWorkSection
+            brandWork={content.brandWork}
+            onNavigate={navigateTo}
+          />
+        );
+      case "services":
+        return (
+          <ServicesSection
+            services={content.services}
+            onSelectService={handleSelectService}
+          />
+        );
+      case "contact":
+        return (
+          <ContactSection
+            brand={content.brand}
+            contact={content.contact}
+            services={content.services}
+            selectedPackage={selectedPackage}
+          />
+        );
+      default:
+        return null;
+    }
+  }
+
   return (
     <>
-      <GyroPigmentCursor disabled={playOpen || caps.prefersReducedMotion} />
+      <GyroPigmentCursor
+        disabled={playOpen || caps.prefersReducedMotion}
+        disableGlow={currentPage === "start"}
+      />
 
       <a href="#main-content" className="skip-link">
         Skip to content
       </a>
 
-      {caps.webglSupported ? (
-        <div className="scene-backdrop" aria-hidden="true">
-          <canvas ref={canvasRef} className="scene-canvas" />
-        </div>
-      ) : (
-        <div className="scene-fallback" aria-hidden="true" />
+      {currentPage !== "start" &&
+        (caps.webglSupported ? (
+          <div className="scene-backdrop" aria-hidden="true">
+            <canvas ref={canvasRef} className="scene-canvas" />
+          </div>
+        ) : (
+          <div className="scene-fallback" aria-hidden="true" />
+        ))}
+
+      {currentPage !== "start" && (
+        <CursorWave
+          variant="ambient"
+          spacing={52}
+          disabled={playOpen || caps.prefersReducedMotion}
+          className="rex-cursor-wave-ambient"
+        />
       )}
 
-      <CursorWave
-        variant="ambient"
-        spacing={52}
-        disabled={playOpen || caps.prefersReducedMotion}
-        className="rex-cursor-wave-ambient"
-      />
-
       <div className="site-shell">
-        {pageView === "start" ? (
+        {currentPage === "start" ? (
           <main id="main-content">
             <StartPage
               content={content}
               webglActive={caps.webglSupported}
               prefersReducedMotion={caps.prefersReducedMotion}
-              onEnterPortfolio={handleEnterPortfolio}
+              onNavigate={navigateTo}
               onPlayClick={handleOpenArena}
-              onBounceShapes={handleBounceShapes}
             />
           </main>
         ) : (
           <>
             <Navbar
               brand={content.brand}
+              currentPage={currentPage}
+              onNavigate={navigateTo}
               onPlayClick={handleOpenArena}
-              onStartClick={handleOpenStartPage}
             />
 
-            <main id="main-content">
-              <HeroSection
-                content={content}
-                webglActive={caps.webglSupported}
-                motionPaused={motionPaused}
-                prefersReducedMotion={caps.prefersReducedMotion}
-                tiltStatus={tiltStatus}
-                onToggleMotion={handleToggleMotion}
-                onEnableTilt={() => void handleEnableTilt()}
-                onBounceShapes={handleBounceShapes}
+            <main id="main-content" className="page-main-shell">
+              {renderCategoryPage()}
+              <PageNavFooter
+                currentPage={currentPage}
+                onNavigate={navigateTo}
                 onPlayClick={handleOpenArena}
-                onOpenStartPage={handleOpenStartPage}
-              />
-
-              <AboutSection
-                brand={content.brand}
-                pillars={content.pillars}
-                onContactClick={handleScrollToContact}
-              />
-
-              <StatsSection
-                stats={content.stats}
-                prefersReducedMotion={caps.prefersReducedMotion}
-              />
-
-              <GallerySection
-                items={content.gallery}
-                prefersReducedMotion={caps.prefersReducedMotion}
-              />
-
-              <BrandWorkSection brandWork={content.brandWork} />
-
-              <ServicesSection
-                services={content.services}
-                onSelectService={handleSelectService}
-              />
-
-              <PlayBannerSection
-                game={content.game}
-                waveDisabled={playOpen || caps.prefersReducedMotion}
-                onPlayClick={handleOpenArena}
-              />
-
-              <ContactSection
-                brand={content.brand}
-                contact={content.contact}
-                services={content.services}
-                selectedPackage={selectedPackage}
               />
             </main>
 
