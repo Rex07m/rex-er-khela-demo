@@ -1,0 +1,35 @@
+:root {
+  --bg-void: #08070c;
+  --bg-surface: #11101a;
+  --bg-glass: rgba(18, 16, 28, 0.68);
+  --bg-glass-strong: rgba(14, 13, 22, 0.86);
+  --border-glass: rgba(255, 255, 255, 0.11);
+  --border-crimson: rgba(255, 42, 66, 0.42);
+  --border-cyan: rgba(44, 230, 255, 0.35);
+
+  --accent-crimson: #ff2a42;
+  --accent-crimson-deep: #b81128;
+  --accent-cyan: #2ce6ff;
+  --accent-cream: #faf2e1;
+  --accent-amber: #ffbe3b;
+
+  --text-primary: #f6f3fa;
+  --text-secondary: #cbc5d8;
+  --text-muted: #938ca6;
+
+  --font-display: "Space Grotesk", "Noto Sans Bengali", system-ui, sans-serif;
+  --font-body: "Plus Jakarta Sans", "Noto Sans Bengali", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --radius-sm: 12px;
+  --radius-md: 20px;
+  --radius-lg: 28px;
+  --radius-pill: 999px;
+
+  --shadow-glass: 0 22px 55px rgba(0, 0, 0, 0.55);
+  --shadow-crimson: 0 0 36px rgba(255, 42, 66, 0.35);
+  --shadow-cyan: 0 0 28px rgba(44, 230, 255, 0.25);
+
+  --max-width: 1180px;
+  --nav-height: 76px;
+}

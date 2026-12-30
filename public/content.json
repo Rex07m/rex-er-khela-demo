@@ -1,0 +1,192 @@
+{
+  "brand": {
+    "creatorName": "Pritam Das",
+    "brandName": "REX ER KHELA",
+    "bengaliName": "রেক্স এর খেলা",
+    "handle": "@rexerkhela",
+    "tagline": "Good games. Great stories.",
+    "badge": "BENGALI GAMING CREATOR · MEDIA KIT",
+    "heroHeadlineTop": "GOOD GAMES.",
+    "heroHeadlineAccent": "GREAT STORIES.",
+    "heroIntro": "I'm Pritam Das (REX ER KHELA). I create high-retention Bengali gaming Reels, community SMP worlds, and creator-native brand integrations built for mobile audiences.",
+    "creatorStory": "REX ER KHELA combines expressive gameplay, Bengali humor, and creator-led multiplayer storytelling across Instagram, YouTube, and Bangaliana SMP. Every collaboration is designed to feel like entertainment first — giving gaming, tech, and youth brands an authentic voice inside the conversation.",
+    "primaryNiche": "Bengali Gaming & Story-Driven Reels",
+    "languages": "Bengali + English",
+    "region": "Bangladesh & Bengali-speaking India (West Bengal & Assam)",
+    "avatar": "/assets/rex-creator-optimized.jpg",
+    "mediaKitPdf": "/media-kit.pdf",
+    "socials": {
+      "instagram": "https://www.instagram.com/rexerkhela/",
+      "youtube": "https://www.youtube.com/@rexerkhela",
+      "discord": "https://discord.gg/banglagamers"
+    }
+  },
+  "pillars": [
+    {
+      "title": "Story-Driven Reels",
+      "description": "Fast-paced Bengali gaming edits, clutch moments, and narrative hooks built for high retention and organic group-chat shares.",
+      "tag": "9:16 SHORT FORM"
+    },
+    {
+      "title": "Bangaliana SMP World",
+      "description": "Collaborative multiplayer lore, creator crossovers, and community-driven server events uniting Bangla Gamers.",
+      "tag": "COMMUNITY HUB"
+    },
+    {
+      "title": "Creator-Native Brand Play",
+      "description": "Gameplay-first product and app integrations crafted for Bengali Gen-Z players without stiff ad reads.",
+      "tag": "BRAND PARTNERSHIPS"
+    }
+  ],
+  "stats": {
+    "instagram": {
+      "snapshotLabel": "Instagram Insights · 24 Aug – 24 Nov 2026",
+      "note": "Verified manual snapshot from Instagram Professional Dashboard. Additional Insights fields (Reach, Saves, Engagement Rate, Demographics) will appear here once added to content.json.",
+      "followers": 3500,
+      "medianViews": 4450,
+      "postsCount": 26,
+      "reach": null,
+      "saves": null,
+      "engagementRatePct": null
+    },
+    "youtube": {
+      "snapshotLabel": "YouTube Channel · 27 Dec 2026",
+      "subscribers": 847,
+      "totalViews": 20947,
+      "videosCount": 54,
+      "url": "https://www.youtube.com/@rexerkhela"
+    },
+    "formatMix": [
+      { "label": "Instagram Reels", "pct": 70 },
+      { "label": "Instagram Stories", "pct": 20 },
+      { "label": "Carousels & Highlights", "pct": 10 }
+    ],
+    "demographics": {
+      "configured": false,
+      "peakHours": "8:00 PM – 11:30 PM BST / IST",
+      "note": "Exact age, gender, and city splits from Instagram Insights are available on request or once updated in content.json.",
+      "topRegions": [],
+      "ageBrackets": []
+    }
+  },
+  "gallery": [
+    {
+      "id": "story-reel",
+      "title": "Bengali Gaming Storytelling Reel",
+      "format": "Instagram Reel · 9:16",
+      "category": "Reels",
+      "caption": "High-retention Bengali commentary and kinetic editing built to spark shares among gaming squads.",
+      "hook": "0–3s visual hook + comedic Bengali pacing + clean loop ending.",
+      "image": "/assets/rex-creator-optimized.jpg",
+      "instagramUrl": "https://www.instagram.com/rexerkhela/"
+    },
+    {
+      "id": "bangaliana-smp",
+      "title": "Bangaliana SMP Community Lore",
+      "format": "Multi-Platform Series",
+      "category": "SMP & Community",
+      "caption": "Live multiplayer world arcs connecting Bangla Gamers across Instagram Reels, YouTube, and Discord.",
+      "hook": "Live server drama distilled into fast vertical highlight stories.",
+      "image": "/assets/rex-og.png",
+      "instagramUrl": "https://www.instagram.com/rexerkhela/"
+    },
+    {
+      "id": "native-integration",
+      "title": "Gameplay-First Gear & App Showcase",
+      "format": "Sponsored Reel + Stories",
+      "category": "Brand Format",
+      "caption": "Organic product integration woven directly into an in-match challenge with clear Story CTA link stickers.",
+      "hook": "In-game challenge → natural product reveal → direct swipe link.",
+      "image": "/assets/rex-creator-optimized.jpg",
+      "instagramUrl": "https://www.instagram.com/rexerkhela/"
+    }
+  ],
+  "brandWork": {
+    "intro": "Only verified community properties and collaboration blueprints are listed below — zero invented brand logos or fake testimonials.",
+    "highlights": [
+      {
+        "partner": "Bangaliana SMP · Bangla Gamers",
+        "role": "Founder & Creator Community",
+        "summary": "Active Bengali multiplayer gaming community connecting viewers from Reels directly into Discord events and YouTube livestreams.",
+        "link": "https://discord.gg/banglagamers",
+        "linkLabel": "Visit Community"
+      },
+      {
+        "partner": "Gaming Peripherals & Mobile Apps",
+        "role": "Open Collaboration Slot",
+        "summary": "Available for creator-native Reels, UGC vertical ad creatives, and live multiplayer challenges tailored to Bengali Gen-Z players.",
+        "link": "#contact",
+        "linkLabel": "Pitch a Campaign"
+      },
+      {
+        "partner": "PC Hardware & Esports Campaigns",
+        "role": "Open Collaboration Slot",
+        "summary": "Hands-on gameplay storytelling, honest setup spotlights, and Story link funnels with 7-day manual Insights screenshots.",
+        "link": "#services",
+        "linkLabel": "See Packages"
+      }
+    ]
+  },
+  "services": [
+    {
+      "id": "reel",
+      "title": "Instagram Reel",
+      "tagline": "Short-form hero integration",
+      "priceLabel": "₹1,999",
+      "featured": false,
+      "deliverables": [
+        "1 custom 30–60s Instagram Reel on @rexerkhela",
+        "Bengali storytelling hook & organic gameplay script",
+        "Pinned comment + brand tag & tracking link"
+      ]
+    },
+    {
+      "id": "reel-stories",
+      "title": "Reel + 2 Stories",
+      "tagline": "Most popular conversion bundle",
+      "priceLabel": "₹2,999",
+      "featured": true,
+      "deliverables": [
+        "1 dedicated Instagram Reel on @rexerkhela",
+        "2 high-intent Stories with direct CTA link stickers",
+        "7-day manual Instagram Insights screenshot report"
+      ]
+    },
+    {
+      "id": "ugc",
+      "title": "UGC Gameplay Clip",
+      "tagline": "Ready for brand ad channels",
+      "priceLabel": "₹1,499",
+      "featured": false,
+      "deliverables": [
+        "1 vertical 9:16 edited UGC video file",
+        "Custom Bengali or English voiceover",
+        "30-day organic brand channel usage rights"
+      ]
+    },
+    {
+      "id": "smp",
+      "title": "Bangaliana SMP Activation",
+      "tagline": "Deep community world takeover",
+      "priceLabel": "₹4,999",
+      "featured": false,
+      "deliverables": [
+        "Custom in-game event or branded SMP questline",
+        "Dedicated Instagram Reel + Discord announcement",
+        "Community participation highlight recap"
+      ]
+    }
+  ],
+  "contact": {
+    "email": "jogajog.rexerkhela@gmail.com",
+    "responseNote": "Usually replies within 24 hours. Brands can also download the one-page media kit PDF directly.",
+    "web3formsAccessKey": "",
+    "web3formsEndpoint": "https://api.web3forms.com/submit"
+  },
+  "game": {
+    "title": "CREATOR ARENA",
+    "subtitle": "3D Third-Person Shooter Starring REX",
+    "ctaLabel": "PLAY 3D GAME",
+    "phase1Notice": "The interactive 3D Creator Arena shooter will load right here (on demand only) after Phase 2 (3D REX character) and Phase 3 (Game Core) are built."
+  }
+}
