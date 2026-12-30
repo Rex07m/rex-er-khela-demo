@@ -1,5 +1,6 @@
 import { ArrowUpRight, Briefcase } from "lucide-react";
 import type { SiteContent } from "../types/content";
+import { ProximityHeading } from "./ProximityHeading";
 
 interface BrandWorkSectionProps {
   brandWork: SiteContent["brandWork"];
@@ -13,9 +14,7 @@ export function BrandWorkSection({ brandWork }: BrandWorkSectionProps) {
           <Briefcase size={14} aria-hidden="true" />
           Brand Work &amp; Community
         </span>
-        <h2 id="work-heading" className="section-heading">
-          Collaboration Blueprints
-        </h2>
+        <ProximityHeading id="work-heading" label="Collaboration Blueprints" />
         <p className="section-subtitle">{brandWork.intro}</p>
 
         <div className="cards-grid-3">

@@ -1,6 +1,7 @@
 import { Globe, Layers, User } from "lucide-react";
 import type { SiteContent } from "../types/content";
 import ProfileCard from "./ProfileCard";
+import { ProximityHeading } from "./ProximityHeading";
 
 interface AboutSectionProps {
   brand: SiteContent["brand"];
@@ -18,9 +19,7 @@ export function AboutSection({ brand, pillars, onContactClick }: AboutSectionPro
           <User size={14} aria-hidden="true" />
           About The Creator
         </span>
-        <h2 id="about-heading" className="section-heading">
-          Meet {brand.creatorName}
-        </h2>
+        <ProximityHeading id="about-heading" label={`Meet ${brand.creatorName}`} />
         <p className="section-subtitle">{brand.creatorStory}</p>
 
         <div className="about-grid">

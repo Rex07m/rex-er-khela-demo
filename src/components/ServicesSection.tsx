@@ -1,5 +1,6 @@
 import { Check, Package, Sparkles } from "lucide-react";
 import type { ServicePackage } from "../types/content";
+import { ProximityHeading } from "./ProximityHeading";
 
 interface ServicesSectionProps {
   services: ServicePackage[];
@@ -14,9 +15,7 @@ export function ServicesSection({ services, onSelectService }: ServicesSectionPr
           <Package size={14} aria-hidden="true" />
           Services &amp; Rates
         </span>
-        <h2 id="services-heading" className="section-heading">
-          Partnership Packages
-        </h2>
+        <ProximityHeading id="services-heading" label="Partnership Packages" />
         <p className="section-subtitle">
           Pick a standard format below or request a custom campaign brief tailored to your launch goals.
         </p>

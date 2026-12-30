@@ -1,6 +1,7 @@
 import { Gamepad2, Zap } from "lucide-react";
 import type { SiteContent } from "../types/content";
 import { CursorWave } from "./CursorWave";
+import { ProximityHeading } from "./ProximityHeading";
 
 interface PlayBannerSectionProps {
   game: SiteContent["game"];
@@ -24,9 +25,11 @@ export function PlayBannerSection({ game, waveDisabled = false, onPlayClick }: P
               <Zap size={14} aria-hidden="true" />
               Interactive 3D Experience · Loads On Demand
             </span>
-            <h2 id="play-banner-heading" className="section-heading" style={{ marginBottom: "0.4rem" }}>
-              {game.title}
-            </h2>
+            <ProximityHeading
+              id="play-banner-heading"
+              label={game.title}
+              style={{ marginBottom: "0.4rem" }}
+            />
             <p className="section-subtitle">{game.subtitle} — zero extra download until you press Play.</p>
           </div>
           <button type="button" className="btn btn-play play-banner-cta" onClick={onPlayClick}>

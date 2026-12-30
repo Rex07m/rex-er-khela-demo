@@ -1,6 +1,7 @@
 import { Download, Gamepad2, Menu, X } from "lucide-react";
 import { useState } from "react";
 import type { SiteContent } from "../types/content";
+import { ProximityHeading } from "./ProximityHeading";
 
 interface NavbarProps {
   brand: SiteContent["brand"];
@@ -32,7 +33,18 @@ export function Navbar({ brand, onPlayClick }: NavbarProps) {
               height={40}
             />
             <span className="brand-text-wrap">
-              <span className="brand-name">{brand.brandName}</span>
+              <ProximityHeading
+                as="span"
+                label={brand.brandName}
+                className="brand-name"
+                radius={85}
+                fromWeight={640}
+                toWeight={1000}
+                fromColor="#faf2e1"
+                toColor="#ff5c72"
+                scale={1.06}
+                lift={0.03}
+              />
               <span className="brand-sub">
                 {brand.bengaliName} · {brand.handle}
               </span>

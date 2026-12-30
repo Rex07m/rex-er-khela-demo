@@ -3,6 +3,7 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { BarChart3, ExternalLink, Youtube } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { SiteContent } from "../types/content";
+import { ProximityHeading } from "./ProximityHeading";
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -106,9 +107,7 @@ export function StatsSection({ stats, prefersReducedMotion }: StatsSectionProps)
               <BarChart3 size={14} aria-hidden="true" />
               Audience Stats
             </span>
-            <h2 id="stats-heading" className="section-heading">
-              Real Verified Numbers
-            </h2>
+            <ProximityHeading id="stats-heading" label="Real Verified Numbers" />
             <p className="section-subtitle">{ig.note}</p>
           </div>
           <span className="snapshot-pill">{ig.snapshotLabel}</span>

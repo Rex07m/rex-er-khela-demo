@@ -1,6 +1,7 @@
 import { Check, Copy, Download, ExternalLink, Mail, Send } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import type { SiteContent } from "../types/content";
+import { ProximityHeading } from "./ProximityHeading";
 
 interface ContactSectionProps {
   brand: SiteContent["brand"];
@@ -123,9 +124,7 @@ export function ContactSection({
           <Mail size={14} aria-hidden="true" />
           Brand Contact
         </span>
-        <h2 id="contact-heading" className="section-heading">
-          Let&apos;s Build A Campaign
-        </h2>
+        <ProximityHeading id="contact-heading" label="Let's Build A Campaign" />
         <p className="section-subtitle">{contact.responseNote}</p>
 
         <div className="contact-grid">

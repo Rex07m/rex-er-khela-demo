@@ -8,6 +8,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import type { SiteContent } from "../types/content";
+import { ProximityHeading } from "./ProximityHeading";
 import RotatingText from "./RotatingText";
 
 interface HeroSectionProps {
@@ -51,7 +52,18 @@ export function HeroSection({
           </span>
 
           <h1 className="hero-title">
-            <span className="hero-title-static">{brand.heroHeadlineTop}</span>
+            <ProximityHeading
+              as="span"
+              label={brand.heroHeadlineTop}
+              className="hero-title-static"
+              radius={145}
+              fromWeight={660}
+              toWeight={1000}
+              fromColor="#faf2e1"
+              toColor="#ffffff"
+              scale={1.05}
+              lift={0.04}
+            />
             <RotatingText
               texts={rotatingTitles}
               effect="slide"

@@ -1,6 +1,7 @@
 import { ExternalLink, Film } from "lucide-react";
 import type { PointerEvent } from "react";
 import type { GalleryItem } from "../types/content";
+import { ProximityHeading } from "./ProximityHeading";
 
 interface GallerySectionProps {
   items: GalleryItem[];
@@ -28,9 +29,7 @@ export function GallerySection({ items, prefersReducedMotion }: GallerySectionPr
           <Film size={14} aria-hidden="true" />
           Content Gallery
         </span>
-        <h2 id="gallery-heading" className="section-heading">
-          Featured Reels &amp; Formats
-        </h2>
+        <ProximityHeading id="gallery-heading" label="Featured Reels & Formats" />
         <p className="section-subtitle">
           Tilt each card in 3D and click any piece to open the live Instagram channel.
         </p>
