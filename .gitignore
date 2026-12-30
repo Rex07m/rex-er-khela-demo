@@ -7,3 +7,15 @@ data/*.db
 data/*.db-wal
 data/*.db-shm
 .env
+
+# Large local 3D working sources & Blender/Mixamo scratch files (keep public/models/hero.glb tracked)
+my-assets/*.glb
+my-assets/*.fbx
+my-assets/*.blend
+my-assets/*.blend1
+my-assets/REX_*
+my-assets/character-tpose-front.png
+my-assets/build_rex_tpose_and_hair.py
+my-assets/clean_and_fix_rex.py
+my-assets/mixamo/
+my-assets/inspect/

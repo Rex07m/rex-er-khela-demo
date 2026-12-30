@@ -203,6 +203,8 @@ export function App() {
       <PlayModalDialog
         open={playOpen}
         game={content.game}
+        prefersReducedMotion={caps.prefersReducedMotion}
+        webglSupported={caps.webglSupported}
         onClose={() => setPlayOpen(false)}
       />
     </>
