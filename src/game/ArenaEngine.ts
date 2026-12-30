@@ -112,6 +112,7 @@ export class ArenaEngine {
 
   private fireCooldown = 0;
   private reloadTimer = 0;
+  private lavaTickTimer = 0;
   private cameraShake = 0;
   private recoilSpread = 0;
   private hitmarkerTimer = 0;
@@ -313,6 +314,7 @@ export class ArenaEngine {
     this.waveDelayTimer = 0;
     this.fireCooldown = 0;
     this.reloadTimer = 0;
+    this.lavaTickTimer = 0;
     this.cameraShake = 0;
     this.recoilSpread = 0;
     this.isCrouching = false;
@@ -620,6 +622,20 @@ export class ArenaEngine {
       this.hero.yaw += diff * Math.min(1, dt * 16);
 
       this.audio.updateFootsteps(this.isGrounded ? gait : "idle");
+
+      // Volcanic Lava Pool & Lava River Hazard: burns if standing inside (jump with Space to vault cleanly!)
+      if (this.arena.isInsideLava(this.hero.pos)) {
+        this.lavaTickTimer -= dt;
+        if (this.lavaTickTimer <= 0) {
+          this.lavaTickTimer = 0.72;
+          this.damagePlayer(10);
+          this.fxPosTmp.set(this.hero.pos.x, this.hero.pos.y + 0.35, this.hero.pos.z);
+          this.combatPool.spawnImpactBurst(this.fxPosTmp, 0xff5a1f, 8);
+          this.pushToast("chest", "LAVA HAZARD! JUMP OUT (SPACE)");
+        }
+      } else {
+        this.lavaTickTimer = 0.15;
+      }
     } else {
       this.audio.updateFootsteps("idle");
     }

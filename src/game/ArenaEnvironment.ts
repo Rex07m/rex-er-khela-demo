@@ -2,13 +2,45 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
 export interface ArenaObstacle {
+  shape: "circle" | "obb";
   x: number;
   z: number;
-  halfW: number;
-  halfD: number;
+  radius: number; // for circle or bounding early-out
+  halfW: number; // for oriented box (local X)
+  halfD: number; // for oriented box (local Z)
+  rotY: number;
   baseY: number;
   height: number;
 }
+
+export interface LavaHazardZone {
+  shape: "circle" | "rect";
+  x: number;
+  z: number;
+  radius: number;
+  halfW: number;
+  halfD: number;
+  surfaceY: number;
+}
+
+type EnvPropId =
+  | "granite_boulder"
+  | "boulder_set"
+  | "crystal_cluster"
+  | "cliff_wall"
+  | "erupting_volcano"
+  | "lava_lake_pool"
+  | "lava_river_tile";
+
+const ENV_PROP_URLS: Record<EnvPropId, string> = {
+  granite_boulder: "/models/env/granite_boulder.glb",
+  boulder_set: "/models/env/boulder_set.glb",
+  crystal_cluster: "/models/env/crystal_cluster.glb",
+  cliff_wall: "/models/env/cliff_wall.glb",
+  erupting_volcano: "/models/env/erupting_volcano.glb",
+  lava_lake_pool: "/models/env/lava_lake_pool.glb",
+  lava_river_tile: "/models/env/lava_river_tile.glb",
+};
 
 export const ARENA_HALF_SIZE = 28.0;
 const HEIGHT_GRID_N = 65;
@@ -16,9 +48,15 @@ const HEIGHT_GRID_N = 65;
 export class ArenaEnvironment {
   readonly group = new THREE.Group();
   readonly obstacles: ArenaObstacle[] = [];
+  readonly lavaZones: LavaHazardZone[] = [];
   readonly raycastMeshes: THREE.Object3D[] = [];
 
   private moonTerrain: THREE.Object3D | null = null;
+  private readonly envTemplates = new Map<EnvPropId, THREE.Object3D>();
+  private readonly lavaEmissiveMats: THREE.MeshStandardMaterial[] = [];
+  private readonly crystalEmissiveMats: THREE.MeshStandardMaterial[] = [];
+  private volcanoLight: THREE.PointLight | null = null;
+
   private readonly heightGrid = new Float32Array(HEIGHT_GRID_N * HEIGHT_GRID_N);
   private gridMinX = -34;
   private gridMaxX = 34;
@@ -36,15 +74,14 @@ export class ArenaEnvironment {
     this.isLowQuality = isLowQuality;
     this.group.name = "MoonCraterArenaEnvironment";
 
-    // Deep-space lunar night atmosphere
+    // Deep-space volcanic lunar night atmosphere
     scene.background = new THREE.Color("#04050c");
-    scene.fog = new THREE.FogExp2("#060814", 0.0085);
+    scene.fog = new THREE.FogExp2("#070816", 0.0082);
 
-    // Crisp lunar sunlight + cool Earthshine fill + crimson studio rim
-    const hemi = new THREE.HemisphereLight(0xd9e8ff, 0x1a1e2e, 0.85);
+    const hemi = new THREE.HemisphereLight(0xd9e8ff, 0x241928, 0.88);
     this.group.add(hemi);
 
-    const sunLight = new THREE.DirectionalLight(0xfff6e8, 2.35);
+    const sunLight = new THREE.DirectionalLight(0xfff6e8, 2.3);
     sunLight.position.set(26, 38, 18);
     if (!isLowQuality) {
       sunLight.castShadow = true;
@@ -63,9 +100,9 @@ export class ArenaEnvironment {
     earthShine.position.set(-28, 18, -24);
     this.group.add(earthShine);
 
-    const crimsonRim = new THREE.DirectionalLight(0xff2a42, 0.45);
-    crimsonRim.position.set(12, 10, -28);
-    this.group.add(crimsonRim);
+    const volcanoRim = new THREE.DirectionalLight(0xff5a2a, 0.55);
+    volcanoRim.position.set(-8, 14, -30);
+    this.group.add(volcanoRim);
 
     // Procedural deep-space starfield dome
     const starCount = isLowQuality ? 450 : 950;
@@ -73,7 +110,7 @@ export class ArenaEnvironment {
     for (let i = 0; i < starCount; i++) {
       const theta = Math.random() * Math.PI * 2;
       const phi = Math.random() * Math.PI * 0.48;
-      const r = 82 + Math.random() * 18;
+      const r = 84 + Math.random() * 18;
       starPos[i * 3] = Math.cos(theta) * Math.cos(phi) * r;
       starPos[i * 3 + 1] = Math.sin(phi) * r + 4;
       starPos[i * 3 + 2] = Math.sin(theta) * Math.cos(phi) * r;
@@ -93,23 +130,61 @@ export class ArenaEnvironment {
     // Glowing Earth hanging over the lunar horizon
     const earthTex = this.createEarthTexture();
     this.earthMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(7.2, 24, 24),
+      new THREE.SphereGeometry(7.4, 24, 24),
       new THREE.MeshStandardMaterial({
         map: earthTex,
         emissive: new THREE.Color(0x133b66),
-        emissiveIntensity: 0.55,
+        emissiveIntensity: 0.58,
         roughness: 0.72,
       }),
     );
-    this.earthMesh.position.set(-28, 22, -52);
+    this.earthMesh.position.set(-28, 23, -54);
     this.group.add(this.earthMesh);
 
     scene.add(this.group);
   }
 
   async loadMoonMap(): Promise<void> {
-    const gltf = await this.loader.loadAsync("/models/maps/moon_crater_field.glb");
-    this.moonTerrain = gltf.scene;
+    // Load Moon Crater Field + all 7 cover & volcanic obstacle models in parallel!
+    const propIds = Object.keys(ENV_PROP_URLS) as EnvPropId[];
+    const [moonGltf, ...propGltfs] = await Promise.all([
+      this.loader.loadAsync("/models/maps/moon_crater_field.glb"),
+      ...propIds.map((id) => this.loader.loadAsync(ENV_PROP_URLS[id])),
+    ]);
+
+    propIds.forEach((id, idx) => {
+      const sceneObj = propGltfs[idx].scene;
+      sceneObj.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          obj.frustumCulled = false;
+          obj.castShadow = !this.isLowQuality && id !== "lava_lake_pool" && id !== "lava_river_tile";
+          obj.receiveShadow = !this.isLowQuality;
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const m of mats) {
+            if (!(m instanceof THREE.MeshStandardMaterial)) continue;
+            // Gently boost glow on lava pools/rivers/volcano and alien crystals so they pop at lunar night!
+            if (id === "lava_lake_pool" || id === "lava_river_tile" || id === "erupting_volcano") {
+              const c = m.color;
+              if (c.r > 0.45 && c.r > c.b * 1.4) {
+                m.emissive.setHex(0xff4a14);
+                m.emissiveIntensity = 0.85;
+                this.lavaEmissiveMats.push(m);
+              }
+            } else if (id === "crystal_cluster") {
+              const c = m.color;
+              if (c.b > 0.35 && c.b > c.g) {
+                m.emissive.setHex(0x5a4eff);
+                m.emissiveIntensity = 0.62;
+                this.crystalEmissiveMats.push(m);
+              }
+            }
+          }
+        }
+      });
+      this.envTemplates.set(id, sceneObj);
+    });
+
+    this.moonTerrain = moonGltf.scene;
     this.moonTerrain.updateMatrixWorld(true);
 
     const terrainMeshes: THREE.Mesh[] = [];
@@ -121,7 +196,6 @@ export class ArenaEnvironment {
         this.raycastMeshes.push(obj);
       }
     });
-
     this.group.add(this.moonTerrain);
 
     // Compute exact bounding box & bake fast 65x65 bilinear terrain heightmap!
@@ -148,9 +222,223 @@ export class ArenaEnvironment {
       }
     }
 
-    // Place PUBG-style lunar outpost cover crates, glowing boundary pylons & Lobby Hero Pad!
-    this.buildLunarOutpostCover();
+    // Place all 7 real 3D cover/obstacle sets + Lobby Lunar Pad cleanly onto the Moon Crater terrain!
+    this.buildVolcanicMoonCover();
     this.buildLobbyLandingPad();
+  }
+
+  private placeProp(
+    id: EnvPropId,
+    x: number,
+    z: number,
+    scale: number,
+    rotY: number,
+    sinkY: number,
+    addToRaycast = true,
+  ): { root: THREE.Object3D; gy: number } | null {
+    const tpl = this.envTemplates.get(id);
+    if (!tpl) return null;
+    const gy = this.getGroundHeight(x, z);
+    const inst = tpl.clone(true);
+    inst.position.set(x, gy - sinkY, z);
+    inst.rotation.y = rotY;
+    inst.scale.setScalar(scale);
+    inst.updateMatrixWorld(true);
+    this.group.add(inst);
+
+    if (addToRaycast) {
+      inst.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          this.raycastMeshes.push(obj);
+        }
+      });
+    }
+    return { root: inst, gy };
+  }
+
+  private buildVolcanicMoonCover(): void {
+    // 1. ERUPTING VOLCANO — Colossal fiery landmark on the north rim (visible behind REX in Lobby + Arena!)
+    const vol = this.placeProp("erupting_volcano", -3.5, -24.5, 1.12, 0.35, 0.9, true);
+    if (vol) {
+      this.obstacles.push({
+        shape: "circle",
+        x: -3.5,
+        z: -24.5,
+        radius: 6.4,
+        halfW: 6.4,
+        halfD: 6.4,
+        rotY: 0,
+        baseY: vol.gy,
+        height: 11.5,
+      });
+      // Warm orange magma glow radiating from the volcano crater!
+      this.volcanoLight = new THREE.PointLight(0xff521b, 28, 34, 1.6);
+      this.volcanoLight.position.set(-3.5, vol.gy + 8.8, -23.0);
+      this.group.add(this.volcanoLight);
+    }
+
+    // 2. CLIFF WALLS — Towering natural rock fortress barriers framing the outer arena flanks
+    const cliffDefs: Array<{ x: number; z: number; rotY: number; scale: number }> = [
+      { x: -24.0, z: -13.5, rotY: 0.95, scale: 1.05 },
+      { x: 23.5,  z: -14.0, rotY: -0.92, scale: 1.05 },
+      { x: -25.5, z: 6.5,   rotY: 1.48, scale: 1.0 },
+      { x: 25.0,  z: 7.5,   rotY: -1.45, scale: 1.0 },
+      { x: 10.5,  z: -24.5, rotY: -0.22, scale: 0.95 },
+    ];
+    for (const c of cliffDefs) {
+      const placed = this.placeProp("cliff_wall", c.x, c.z, c.scale, c.rotY, 0.55, true);
+      if (placed) {
+        this.obstacles.push({
+          shape: "obb",
+          x: c.x,
+          z: c.z,
+          radius: 5.2 * c.scale,
+          halfW: 4.55 * c.scale,
+          halfD: 1.38 * c.scale,
+          rotY: c.rotY,
+          baseY: placed.gy,
+          height: 5.0 * c.scale,
+        });
+      }
+    }
+
+    // 3. BOULDER SETS — Solid PUBG chest/standing tactical cover barricades across mid-field
+    const boulderSetDefs: Array<{ x: number; z: number; rotY: number; scale: number }> = [
+      { x: -8.5,  z: -9.5,  rotY: 0.4,  scale: 1.18 },
+      { x: 9.5,   z: -8.5,  rotY: -0.6, scale: 1.18 },
+      { x: 9.0,   z: 8.5,   rotY: 2.1,  scale: 1.15 },
+      { x: -7.8,  z: 16.5,  rotY: 1.1,  scale: 1.15 },
+    ];
+    for (const b of boulderSetDefs) {
+      const placed = this.placeProp("boulder_set", b.x, b.z, b.scale, b.rotY, 0.28, true);
+      if (placed) {
+        this.obstacles.push({
+          shape: "circle",
+          x: b.x,
+          z: b.z,
+          radius: 1.95 * b.scale,
+          halfW: 1.95 * b.scale,
+          halfD: 1.95 * b.scale,
+          rotY: 0,
+          baseY: placed.gy,
+          height: 1.48 * b.scale,
+        });
+      }
+    }
+
+    // 4. GRANITE BOULDERS — Low waist/crouch-cover rocks (jumpable over with Space!)
+    const graniteDefs: Array<{ x: number; z: number; rotY: number; scale: number }> = [
+      { x: -4.8,  z: 5.8,   rotY: 0.5,  scale: 1.18 },
+      { x: 5.5,   z: 4.5,   rotY: 2.2,  scale: 1.15 },
+      { x: 0.8,   z: -12.8, rotY: 1.4,  scale: 1.32 },
+      { x: -16.8, z: -13.5, rotY: 0.2,  scale: 1.25 },
+      { x: 17.5,  z: 1.5,   rotY: -0.8, scale: 1.28 },
+      { x: 3.5,   z: 19.2,  rotY: 2.8,  scale: 1.22 },
+    ];
+    for (const g of graniteDefs) {
+      const placed = this.placeProp("granite_boulder", g.x, g.z, g.scale, g.rotY, 0.22, true);
+      if (placed) {
+        this.obstacles.push({
+          shape: "circle",
+          x: g.x,
+          z: g.z,
+          radius: 1.18 * g.scale,
+          halfW: 1.18 * g.scale,
+          halfD: 1.18 * g.scale,
+          rotY: 0,
+          baseY: placed.gy,
+          height: 1.12 * g.scale,
+        });
+      }
+    }
+
+    // 5. CRYSTAL CLUSTERS — Glowing violet alien crystal cover formations (frames Lobby & flanks!)
+    const crystalDefs: Array<{ x: number; z: number; rotY: number; scale: number }> = [
+      { x: 5.6,   z: -5.8,  rotY: -0.4, scale: 1.25 },
+      { x: -5.8,  z: -4.2,  rotY: 0.9,  scale: 1.18 },
+      { x: 16.2,  z: -13.2, rotY: 1.8,  scale: 1.35 },
+      { x: -18.5, z: 3.5,   rotY: -1.1, scale: 1.32 },
+      { x: 12.8,  z: 16.8,  rotY: 2.4,  scale: 1.28 },
+    ];
+    for (const cr of crystalDefs) {
+      const placed = this.placeProp("crystal_cluster", cr.x, cr.z, cr.scale, cr.rotY, 0.24, true);
+      if (placed) {
+        this.obstacles.push({
+          shape: "circle",
+          x: cr.x,
+          z: cr.z,
+          radius: 1.22 * cr.scale,
+          halfW: 1.22 * cr.scale,
+          halfD: 1.22 * cr.scale,
+          rotY: 0,
+          baseY: placed.gy,
+          height: 1.55 * cr.scale,
+        });
+      }
+    }
+
+    // 6. LAVA LAKE POOLS — Glowing molten crater hazard pools (jump across or steer around!)
+    const lavaPoolDefs: Array<{ x: number; z: number; scale: number }> = [
+      { x: 15.2,  z: -4.2, scale: 1.02 },
+      { x: -14.2, z: 11.2, scale: 0.96 },
+    ];
+    for (const lp of lavaPoolDefs) {
+      const placed = this.placeProp("lava_lake_pool", lp.x, lp.z, lp.scale, 0.3, 0.34, false);
+      if (placed) {
+        this.lavaZones.push({
+          shape: "circle",
+          x: lp.x,
+          z: lp.z,
+          radius: 2.55 * lp.scale,
+          halfW: 2.55 * lp.scale,
+          halfD: 2.55 * lp.scale,
+          surfaceY: placed.gy + 0.35,
+        });
+      }
+    }
+
+    // 7. LAVA RIVER TILES — Glowing volcanic magma rift channel on the west flank (jumpable with Space!)
+    const lavaRiverDefs: Array<{ x: number; z: number; scale: number }> = [
+      { x: -14.5, z: -2.6, scale: 0.92 },
+      { x: -14.5, z: -8.1, scale: 0.92 },
+    ];
+    for (const lr of lavaRiverDefs) {
+      const placed = this.placeProp("lava_river_tile", lr.x, lr.z, lr.scale, 0, 0.56, false);
+      if (placed) {
+        this.lavaZones.push({
+          shape: "rect",
+          x: lr.x,
+          z: lr.z,
+          radius: 3.2 * lr.scale,
+          halfW: 1.25 * lr.scale, // central molten lava channel width!
+          halfD: 2.85 * lr.scale,
+          surfaceY: placed.gy + 0.25,
+        });
+      }
+    }
+
+    // Perimeter subtle glowing lunar beacons so players clearly read the playable crater perimeter
+    const trimCrimson = new THREE.MeshBasicMaterial({ color: 0xff2a42 });
+    const trimCyan = new THREE.MeshBasicMaterial({ color: 0x2ce6ff });
+    const pylonGeo = new THREE.CylinderGeometry(0.12, 0.2, 1.9, 8);
+    const pylonMat = new THREE.MeshStandardMaterial({ color: 0x1e2230, metalness: 0.6, roughness: 0.4 });
+    const beaconGeo = new THREE.SphereGeometry(0.18, 8, 8);
+    const pylonCount = 12;
+    for (let i = 0; i < pylonCount; i++) {
+      const a = (i / pylonCount) * Math.PI * 2;
+      const px = Math.cos(a) * (ARENA_HALF_SIZE + 0.9);
+      const pz = Math.sin(a) * (ARENA_HALF_SIZE + 0.9);
+      const py = this.getGroundHeight(px, pz);
+
+      const post = new THREE.Mesh(pylonGeo, pylonMat);
+      post.position.set(px, py + 0.85, pz);
+      this.group.add(post);
+
+      const beacon = new THREE.Mesh(beaconGeo, i % 2 === 0 ? trimCrimson : trimCyan);
+      beacon.position.set(px, py + 1.92, pz);
+      this.group.add(beacon);
+      this.beaconRings.push(beacon);
+    }
   }
 
   private buildLobbyLandingPad(): void {
@@ -158,7 +446,6 @@ export class ArenaEnvironment {
     const padGroup = new THREE.Group();
     padGroup.position.set(0, gy, 0);
 
-    // Sleek octagonal lunar command pedestal flush with the crater floor
     const baseGeo = new THREE.CylinderGeometry(1.75, 2.05, 0.14, 8);
     const baseMat = new THREE.MeshStandardMaterial({
       color: 0x161928,
@@ -206,7 +493,6 @@ export class ArenaEnvironment {
     outerRing.position.y = 0.115;
     padGroup.add(outerRing);
 
-    // Warm Hero Rim/Key Spotlight dedicated to illuminating REX cleanly in the Lobby!
     const spot = new THREE.SpotLight(0xfff4ea, 18, 14, Math.PI / 4.2, 0.55, 1.4);
     spot.position.set(1.8, 4.4, 2.8);
     spot.target.position.set(0, 1.0, 0);
@@ -227,74 +513,6 @@ export class ArenaEnvironment {
     }
   }
 
-  private buildLunarOutpostCover(): void {
-    const crateMat = new THREE.MeshStandardMaterial({
-      color: 0x242838,
-      roughness: 0.52,
-      metalness: 0.45,
-    });
-    const trimCyan = new THREE.MeshBasicMaterial({ color: 0x2ce6ff });
-    const trimCrimson = new THREE.MeshBasicMaterial({ color: 0xff2a42 });
-
-    // Tactical crouch-cover supply bunkers around the crater field
-    const coverDefs: Array<{ x: number; z: number; w: number; d: number; h: number; accent: "cyan" | "crimson" }> = [
-      { x: -10.5, z: -9.5, w: 3.4, d: 1.5, h: 1.35, accent: "cyan" },
-      { x: 10.5, z: -9.5, w: 3.4, d: 1.5, h: 1.35, accent: "crimson" },
-      { x: -10.5, z: 9.5, w: 3.4, d: 1.5, h: 1.35, accent: "crimson" },
-      { x: 10.5, z: 9.5, w: 3.4, d: 1.5, h: 1.35, accent: "cyan" },
-      { x: 0, z: -15.5, w: 4.8, d: 1.6, h: 1.55, accent: "cyan" },
-      { x: -16.5, z: 0, w: 1.6, d: 4.6, h: 1.55, accent: "crimson" },
-      { x: 16.5, z: 0, w: 1.6, d: 4.6, h: 1.55, accent: "cyan" },
-    ];
-
-    for (const c of coverDefs) {
-      const gy = this.getGroundHeight(c.x, c.z);
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(c.w, c.h + 0.6, c.d), crateMat);
-      mesh.position.set(c.x, gy + (c.h - 0.6) * 0.5, c.z);
-      mesh.castShadow = !this.isLowQuality;
-      mesh.receiveShadow = !this.isLowQuality;
-      this.group.add(mesh);
-      this.raycastMeshes.push(mesh);
-
-      const trim = new THREE.Mesh(
-        new THREE.BoxGeometry(c.w + 0.08, 0.09, c.d + 0.08),
-        c.accent === "cyan" ? trimCyan : trimCrimson,
-      );
-      trim.position.set(c.x, gy + c.h + 0.02, c.z);
-      this.group.add(trim);
-
-      this.obstacles.push({
-        x: c.x,
-        z: c.z,
-        halfW: c.w * 0.5,
-        halfD: c.d * 0.5,
-        baseY: gy,
-        height: c.h,
-      });
-    }
-
-    // Perimeter glowing lunar boundary pylons so players clearly see the playable crater zone
-    const pylonGeo = new THREE.CylinderGeometry(0.14, 0.22, 2.2, 8);
-    const pylonMat = new THREE.MeshStandardMaterial({ color: 0x1e2230, metalness: 0.6, roughness: 0.4 });
-    const beaconGeo = new THREE.SphereGeometry(0.2, 8, 8);
-    const pylonCount = 16;
-    for (let i = 0; i < pylonCount; i++) {
-      const a = (i / pylonCount) * Math.PI * 2;
-      const px = Math.cos(a) * (ARENA_HALF_SIZE + 0.8);
-      const pz = Math.sin(a) * (ARENA_HALF_SIZE + 0.8);
-      const py = this.getGroundHeight(px, pz);
-
-      const post = new THREE.Mesh(pylonGeo, pylonMat);
-      post.position.set(px, py + 0.95, pz);
-      this.group.add(post);
-
-      const beacon = new THREE.Mesh(beaconGeo, i % 2 === 0 ? trimCrimson : trimCyan);
-      beacon.position.set(px, py + 2.15, pz);
-      this.group.add(beacon);
-      this.beaconRings.push(beacon);
-    }
-  }
-
   private createEarthTexture(): THREE.CanvasTexture {
     const c = document.createElement("canvas");
     c.width = 256;
@@ -308,7 +526,6 @@ export class ArenaEnvironment {
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, 256, 128);
 
-      // Stylized continents & bright cloud bands
       ctx.fillStyle = "#3ca86a";
       ctx.beginPath();
       ctx.ellipse(85, 58, 34, 18, 0.3, 0, Math.PI * 2);
@@ -344,8 +561,22 @@ export class ArenaEnvironment {
     return hx0 + (hx1 - hx0) * tz;
   }
 
+  /** Returns true when a grounded player/entity steps inside a glowing Lava Pool or Lava River channel */
+  isInsideLava(pos: THREE.Vector3): boolean {
+    for (const lz of this.lavaZones) {
+      if (pos.y > lz.surfaceY + 0.45) continue; // Jumping safely OVER lava!
+      const dx = pos.x - lz.x;
+      const dz = pos.z - lz.z;
+      if (lz.shape === "circle") {
+        if (dx * dx + dz * dz <= lz.radius * lz.radius) return true;
+      } else {
+        if (Math.abs(dx) <= lz.halfW && Math.abs(dz) <= lz.halfD) return true;
+      }
+    }
+    return false;
+  }
+
   resolveHorizontalMovement(pos: THREE.Vector3, radius: number): void {
-    // Keep within circular lunar crater perimeter
     const maxR = ARENA_HALF_SIZE - radius;
     const r = Math.hypot(pos.x, pos.z);
     if (r > maxR && r > 1e-5) {
@@ -354,27 +585,57 @@ export class ArenaEnvironment {
     }
 
     for (const ob of this.obstacles) {
-      // Allow player to leap cleanly OVER crouch-height cover crates when jumping!
-      if (pos.y >= ob.baseY + ob.height - 0.1) continue;
-      const closestX = Math.max(ob.x - ob.halfW, Math.min(pos.x, ob.x + ob.halfW));
-      const closestZ = Math.max(ob.z - ob.halfD, Math.min(pos.z, ob.z + ob.halfD));
-      const dx = pos.x - closestX;
-      const dz = pos.z - closestZ;
-      const distSq = dx * dx + dz * dz;
-      if (distSq < radius * radius) {
-        if (distSq > 1e-6) {
-          const dist = Math.sqrt(distSq);
-          const push = radius - dist;
-          pos.x += (dx / dist) * push;
-          pos.z += (dz / dist) * push;
-        } else {
-          const penX = ob.halfW + radius - Math.abs(pos.x - ob.x);
-          const penZ = ob.halfD + radius - Math.abs(pos.z - ob.z);
-          if (penX < penZ) {
-            pos.x += pos.x >= ob.x ? penX : -penX;
+      // Allow jumping cleanly OVER shorter boulders!
+      if (pos.y >= ob.baseY + ob.height - 0.12) continue;
+
+      if (ob.shape === "circle") {
+        const dx = pos.x - ob.x;
+        const dz = pos.z - ob.z;
+        const minD = ob.radius + radius;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < minD * minD) {
+          if (dSq > 1e-6) {
+            const d = Math.sqrt(dSq);
+            const push = minD - d;
+            pos.x += (dx / d) * push;
+            pos.z += (dz / d) * push;
           } else {
-            pos.z += pos.z >= ob.z ? penZ : -penZ;
+            pos.x += minD;
           }
+        }
+      } else {
+        // Oriented bounding box collision for rotated Cliff Walls
+        const dx = pos.x - ob.x;
+        const dz = pos.z - ob.z;
+        const cosR = Math.cos(-ob.rotY);
+        const sinR = Math.sin(-ob.rotY);
+        const lx = dx * cosR - dz * sinR;
+        const lz = dx * sinR + dz * cosR;
+
+        const closestX = Math.max(-ob.halfW, Math.min(lx, ob.halfW));
+        const closestZ = Math.max(-ob.halfD, Math.min(lz, ob.halfD));
+        const rx = lx - closestX;
+        const rz = lz - closestZ;
+        const dSq = rx * rx + rz * rz;
+        if (dSq < radius * radius) {
+          let pushLx = 0;
+          let pushLz = 0;
+          if (dSq > 1e-6) {
+            const d = Math.sqrt(dSq);
+            const push = radius - d;
+            pushLx = (rx / d) * push;
+            pushLz = (rz / d) * push;
+          } else {
+            const penX = ob.halfW + radius - Math.abs(lx);
+            const penZ = ob.halfD + radius - Math.abs(lz);
+            if (penX < penZ) pushLx = lx >= 0 ? penX : -penX;
+            else pushLz = lz >= 0 ? penZ : -penZ;
+          }
+          // Rotate local push back into world space
+          const cosW = Math.cos(ob.rotY);
+          const sinW = Math.sin(ob.rotY);
+          pos.x += pushLx * cosW - pushLz * sinW;
+          pos.z += pushLx * sinW + pushLz * cosW;
         }
       }
     }
@@ -386,17 +647,25 @@ export class ArenaEnvironment {
   }
 
   hitsObstacle(x: number, y: number, z: number): boolean {
-    if (Math.hypot(x, z) >= ARENA_HALF_SIZE + 1.2) return true;
+    if (Math.hypot(x, z) >= ARENA_HALF_SIZE + 1.5) return true;
     const groundY = this.getGroundHeight(x, z);
     if (y <= groundY + 0.04) return true;
 
     for (const ob of this.obstacles) {
-      if (
-        y <= ob.baseY + ob.height + 0.08 &&
-        Math.abs(x - ob.x) <= ob.halfW + 0.1 &&
-        Math.abs(z - ob.z) <= ob.halfD + 0.1
-      ) {
-        return true;
+      if (y > ob.baseY + ob.height + 0.08) continue;
+      if (ob.shape === "circle") {
+        const dx = x - ob.x;
+        const dz = z - ob.z;
+        const rad = ob.radius + 0.08;
+        if (dx * dx + dz * dz <= rad * rad) return true;
+      } else {
+        const dx = x - ob.x;
+        const dz = z - ob.z;
+        const cosR = Math.cos(-ob.rotY);
+        const sinR = Math.sin(-ob.rotY);
+        const lx = dx * cosR - dz * sinR;
+        const lz = dx * sinR + dz * cosR;
+        if (Math.abs(lx) <= ob.halfW + 0.1 && Math.abs(lz) <= ob.halfD + 0.1) return true;
       }
     }
     return false;
@@ -410,6 +679,21 @@ export class ArenaEnvironment {
     }
     if (this.lobbyPadRing) {
       (this.lobbyPadRing.material as THREE.MeshBasicMaterial).opacity = 0.65 + Math.sin(elapsed * 2.6) * 0.22;
+    }
+
+    // Alive molten magma pulse across Volcano, Lava Pools & Lava River!
+    const lavaPulse = 0.72 + Math.sin(elapsed * 3.4) * 0.28;
+    for (const m of this.lavaEmissiveMats) {
+      m.emissiveIntensity = lavaPulse;
+    }
+    if (this.volcanoLight) {
+      this.volcanoLight.intensity = 24 + Math.sin(elapsed * 4.2) * 7;
+    }
+
+    // Subtle alien shimmer on Lunar Crystal Clusters
+    const crystalPulse = 0.52 + Math.sin(elapsed * 2.1) * 0.18;
+    for (const m of this.crystalEmissiveMats) {
+      m.emissiveIntensity = crystalPulse;
     }
   }
 
@@ -426,6 +710,9 @@ export class ArenaEnvironment {
         }
       }
     });
+    this.envTemplates.clear();
+    this.lavaEmissiveMats.length = 0;
+    this.crystalEmissiveMats.length = 0;
     this.raycastMeshes.length = 0;
     this.group.removeFromParent();
   }
