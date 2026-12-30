@@ -12,6 +12,7 @@ import { HeroSection } from "./components/HeroSection";
 import { Navbar } from "./components/Navbar";
 import { PlayBannerSection } from "./components/PlayBannerSection";
 import { ServicesSection } from "./components/ServicesSection";
+import { StartPage } from "./components/StartPage";
 import { StatsSection } from "./components/StatsSection";
 import { detectDeviceCapabilities } from "./lib/deviceCaps";
 import { loadContent } from "./lib/loadContent";
@@ -32,6 +33,15 @@ export function App() {
   );
   const [playOpen, setPlayOpen] = useState(false);
   const [selectedPackage, setSelectedPackage] = useState("");
+  const [pageView, setPageView] = useState<"start" | "portfolio">(() => {
+    if (typeof window !== "undefined") {
+      const hash = window.location.hash.replace(/^#/, "");
+      if (["top", "about", "stats", "gallery", "brand-work", "services", "contact"].includes(hash)) {
+        return "portfolio";
+      }
+    }
+    return "start";
+  });
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const sceneRef = useRef<HeroSceneManager | null>(null);
@@ -119,10 +129,32 @@ export function App() {
 
   function handleWorkWithMeFromArena() {
     handleExitArena();
+    setPageView("portfolio");
     window.setTimeout(() => {
       const contactEl = document.getElementById("contact");
       contactEl?.scrollIntoView({ behavior: caps.prefersReducedMotion ? "auto" : "smooth" });
     }, 80);
+  }
+
+  function handleEnterPortfolio(sectionId?: string) {
+    setPageView("portfolio");
+    window.setTimeout(() => {
+      if (sectionId) {
+        const targetEl = document.getElementById(sectionId);
+        targetEl?.scrollIntoView({ behavior: caps.prefersReducedMotion ? "auto" : "smooth" });
+      } else {
+        window.scrollTo({ top: 0, behavior: "auto" });
+      }
+      ScrollTrigger.refresh();
+    }, 60);
+  }
+
+  function handleOpenStartPage() {
+    setPageView("start");
+    if (window.location.hash) {
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
+    window.scrollTo({ top: 0, behavior: "auto" });
   }
 
   function handleScrollToContact() {
@@ -180,67 +212,87 @@ export function App() {
       />
 
       <div className="site-shell">
-        <Navbar brand={content.brand} onPlayClick={handleOpenArena} />
+        {pageView === "start" ? (
+          <main id="main-content">
+            <StartPage
+              content={content}
+              webglActive={caps.webglSupported}
+              prefersReducedMotion={caps.prefersReducedMotion}
+              onEnterPortfolio={handleEnterPortfolio}
+              onPlayClick={handleOpenArena}
+              onBounceShapes={handleBounceShapes}
+            />
+          </main>
+        ) : (
+          <>
+            <Navbar
+              brand={content.brand}
+              onPlayClick={handleOpenArena}
+              onStartClick={handleOpenStartPage}
+            />
 
-        <main id="main-content">
-          <HeroSection
-            content={content}
-            webglActive={caps.webglSupported}
-            motionPaused={motionPaused}
-            prefersReducedMotion={caps.prefersReducedMotion}
-            tiltStatus={tiltStatus}
-            onToggleMotion={handleToggleMotion}
-            onEnableTilt={() => void handleEnableTilt()}
-            onBounceShapes={handleBounceShapes}
-            onPlayClick={handleOpenArena}
-          />
+            <main id="main-content">
+              <HeroSection
+                content={content}
+                webglActive={caps.webglSupported}
+                motionPaused={motionPaused}
+                prefersReducedMotion={caps.prefersReducedMotion}
+                tiltStatus={tiltStatus}
+                onToggleMotion={handleToggleMotion}
+                onEnableTilt={() => void handleEnableTilt()}
+                onBounceShapes={handleBounceShapes}
+                onPlayClick={handleOpenArena}
+                onOpenStartPage={handleOpenStartPage}
+              />
 
-          <AboutSection
-            brand={content.brand}
-            pillars={content.pillars}
-            onContactClick={handleScrollToContact}
-          />
+              <AboutSection
+                brand={content.brand}
+                pillars={content.pillars}
+                onContactClick={handleScrollToContact}
+              />
 
-          <StatsSection
-            stats={content.stats}
-            prefersReducedMotion={caps.prefersReducedMotion}
-          />
+              <StatsSection
+                stats={content.stats}
+                prefersReducedMotion={caps.prefersReducedMotion}
+              />
 
-          <GallerySection
-            items={content.gallery}
-            prefersReducedMotion={caps.prefersReducedMotion}
-          />
+              <GallerySection
+                items={content.gallery}
+                prefersReducedMotion={caps.prefersReducedMotion}
+              />
 
-          <BrandWorkSection brandWork={content.brandWork} />
+              <BrandWorkSection brandWork={content.brandWork} />
 
-          <ServicesSection
-            services={content.services}
-            onSelectService={handleSelectService}
-          />
+              <ServicesSection
+                services={content.services}
+                onSelectService={handleSelectService}
+              />
 
-          <PlayBannerSection
-            game={content.game}
-            waveDisabled={playOpen || caps.prefersReducedMotion}
-            onPlayClick={handleOpenArena}
-          />
+              <PlayBannerSection
+                game={content.game}
+                waveDisabled={playOpen || caps.prefersReducedMotion}
+                onPlayClick={handleOpenArena}
+              />
 
-          <ContactSection
-            brand={content.brand}
-            contact={content.contact}
-            services={content.services}
-            selectedPackage={selectedPackage}
-          />
-        </main>
+              <ContactSection
+                brand={content.brand}
+                contact={content.contact}
+                services={content.services}
+                selectedPackage={selectedPackage}
+              />
+            </main>
 
-        <footer className="site-footer">
-          <div className="container footer-inner">
-            <span>
-              © {new Date().getFullYear()} {content.brand.brandName} ({content.brand.creatorName}) ·{" "}
-              {content.brand.handle}
-            </span>
-            <span>All copy &amp; stats powered by content.json</span>
-          </div>
-        </footer>
+            <footer className="site-footer">
+              <div className="container footer-inner">
+                <span>
+                  © {new Date().getFullYear()} {content.brand.brandName} ({content.brand.creatorName}) ·{" "}
+                  {content.brand.handle}
+                </span>
+                <span>All copy &amp; stats powered by content.json</span>
+              </div>
+            </footer>
+          </>
+        )}
       </div>
 
       {playOpen ? (

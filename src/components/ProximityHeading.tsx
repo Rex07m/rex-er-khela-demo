@@ -29,8 +29,8 @@ export function ProximityHeading({
   style,
   radius = 125,
   falloff = "gaussian",
-  fromWeight = 520,
-  toWeight = 1000,
+  fromWeight = 460,
+  toWeight = 900,
   fromColor = "#faf2e1",
   toColor = "#2ce6ff",
   scale = 1.05,
@@ -40,8 +40,8 @@ export function ProximityHeading({
   const content = (
     <VariableProximity
       label={label}
-      fromFontVariationSettings={`'wght' ${fromWeight}, 'opsz' 18`}
-      toFontVariationSettings={`'wght' ${toWeight}, 'opsz' 48`}
+      fromFontVariationSettings={`'wght' ${fromWeight}`}
+      toFontVariationSettings={`'wght' ${toWeight}`}
       containerRef={containerRef}
       radius={radius}
       falloff={falloff}

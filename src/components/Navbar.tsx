@@ -6,6 +6,7 @@ import { ProximityHeading } from "./ProximityHeading";
 interface NavbarProps {
   brand: SiteContent["brand"];
   onPlayClick: () => void;
+  onStartClick?: () => void;
 }
 
 const NAV_ITEMS = [
@@ -17,7 +18,7 @@ const NAV_ITEMS = [
   { href: "#contact", label: "Contact" },
 ];
 
-export function Navbar({ brand, onPlayClick }: NavbarProps) {
+export function Navbar({ brand, onPlayClick, onStartClick }: NavbarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
 
   return (
@@ -38,8 +39,8 @@ export function Navbar({ brand, onPlayClick }: NavbarProps) {
                 label={brand.brandName}
                 className="brand-name"
                 radius={85}
-                fromWeight={640}
-                toWeight={1000}
+                fromWeight={540}
+                toWeight={900}
                 fromColor="#faf2e1"
                 toColor="#ff5c72"
                 scale={1.06}
@@ -52,6 +53,11 @@ export function Navbar({ brand, onPlayClick }: NavbarProps) {
           </a>
 
           <nav className="nav-links" aria-label="Primary navigation">
+            {onStartClick && (
+              <button type="button" className="nav-link-btn" onClick={onStartClick}>
+                Start
+              </button>
+            )}
             {NAV_ITEMS.map((item) => (
               <a key={item.href} href={item.href}>
                 {item.label}
@@ -95,6 +101,18 @@ export function Navbar({ brand, onPlayClick }: NavbarProps) {
 
       {menuOpen && (
         <nav id="mobile-nav-panel" className="mobile-nav-panel" aria-label="Mobile navigation">
+          {onStartClick && (
+            <button
+              type="button"
+              className="mobile-nav-btn"
+              onClick={() => {
+                setMenuOpen(false);
+                onStartClick();
+              }}
+            >
+              Start Page
+            </button>
+          )}
           {NAV_ITEMS.map((item) => (
             <a key={item.href} href={item.href} onClick={() => setMenuOpen(false)}>
               {item.label}

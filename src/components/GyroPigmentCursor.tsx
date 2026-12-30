@@ -176,7 +176,8 @@ export function GyroPigmentCursor({ disabled = false }: GyroPigmentCursorProps) 
   return (
     <>
       <GlowCursor
-        color="#5f8bff"
+        color="#ff2a42"
+        secondaryColor="#b81128"
         intensity={1.3}
         trailWidth={3}
         linger={1.4}
