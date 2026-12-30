@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { assetUrl } from "../lib/assetUrl";
 
 export interface ArenaObstacle {
   shape: "circle" | "obb";
@@ -148,8 +149,8 @@ export class ArenaEnvironment {
     // Load Moon Crater Field + all 7 cover & volcanic obstacle models in parallel!
     const propIds = Object.keys(ENV_PROP_URLS) as EnvPropId[];
     const [moonGltf, ...propGltfs] = await Promise.all([
-      this.loader.loadAsync("/models/maps/moon_crater_field.glb"),
-      ...propIds.map((id) => this.loader.loadAsync(ENV_PROP_URLS[id])),
+      this.loader.loadAsync(assetUrl("/models/maps/moon_crater_field.glb")),
+      ...propIds.map((id) => this.loader.loadAsync(assetUrl(ENV_PROP_URLS[id]))),
     ]);
 
     propIds.forEach((id, idx) => {

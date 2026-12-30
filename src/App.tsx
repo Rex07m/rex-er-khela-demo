@@ -17,11 +17,12 @@ import { Navbar } from "./components/Navbar";
 import { PageNavFooter } from "./components/PageNavFooter";
 import { PlayBannerSection } from "./components/PlayBannerSection";
 import { ServicesSection } from "./components/ServicesSection";
+import { SiteMusicPlayer } from "./components/SiteMusicPlayer";
 import { StartPage } from "./components/StartPage";
 import { StatsSection } from "./components/StatsSection";
 import { detectDeviceCapabilities } from "./lib/deviceCaps";
 import { loadContent } from "./lib/loadContent";
-import { PAGE_ROUTES, resolvePageFromLocation, type PageKey } from "./lib/routes";
+import { PAGE_ROUTES, resolvePageFromLocation, toPublicPath, type PageKey } from "./lib/routes";
 import { HeroSceneManager } from "./scene/HeroSceneManager";
 import type { SiteContent } from "./types/content";
 
@@ -149,8 +150,9 @@ export function App() {
 
     const commitPage = () => {
       setCurrentPage(nextPage);
-      if (window.location.pathname !== toRoute.path || window.location.hash) {
-        window.history.pushState({ page: nextPage }, "", toRoute.path);
+      const nextUrl = toPublicPath(nextPage);
+      if (window.location.pathname !== nextUrl || window.location.hash) {
+        window.history.pushState({ page: nextPage }, "", nextUrl);
       }
       window.setTimeout(resetScrollToTop, 40);
     };
@@ -322,6 +324,7 @@ export function App() {
   return (
     <>
       <GyroPigmentCursor disabled={playOpen || caps.prefersReducedMotion} />
+      <SiteMusicPlayer suspended={playOpen} />
 
       <a href="#main-content" className="skip-link">
         Skip to content

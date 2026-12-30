@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { assetUrl } from "../lib/assetUrl";
 import type { MovementGait } from "./AudioManager";
 import type { WeaponDef, WeaponId } from "./weaponsData";
 import { WEAPON_BY_ID } from "./weaponsData";
@@ -224,7 +225,7 @@ export class HeroController {
   ): Promise<void> {
     const gltf = await new Promise<Awaited<ReturnType<GLTFLoader["loadAsync"]>>>((resolve, reject) => {
       this.loader.load(
-        "/models/hero.glb",
+        assetUrl("/models/hero.glb"),
         resolve,
         (evt) => {
           if (onProgress && evt.total > 0) {
@@ -380,22 +381,31 @@ export class HeroController {
     next.setEffectiveWeight(1.0);
     next.setEffectiveTimeScale(timeScale);
 
-    if (state === "death") {
+    if (state === "death" || ONE_SHOT_STATES.has(state)) {
       next.setLoop(THREE.LoopOnce, 1);
+      // CRITICAL FIX: clampWhenFinished=true holds the final athletic pose on all jumps/one-shots
+      // so the AnimationMixer NEVER drops to 0 weight (bind T-pose) during long lunar falls or landings!
       next.clampWhenFinished = true;
-    } else if (ONE_SHOT_STATES.has(state)) {
-      next.setLoop(THREE.LoopOnce, 1);
-      next.clampWhenFinished = false;
     } else {
       next.setLoop(THREE.LoopRepeat, Infinity);
       next.clampWhenFinished = false;
     }
 
-    if (prev && prev !== next && !hardReset) {
+    const canCrossfadeFromPrev =
+      Boolean(prev) &&
+      prev !== next &&
+      !hardReset &&
+      Boolean(prev?.enabled) &&
+      (prev?.getEffectiveWeight() ?? 0) > 0.05;
+
+    if (canCrossfadeFromPrev && prev) {
       next.reset();
       next.play();
       next.crossFadeFrom(prev, Math.max(0.05, fade), false);
     } else {
+      if (prev && prev !== next) {
+        prev.stop();
+      }
       next.reset();
       next.play();
     }
@@ -408,27 +418,27 @@ export class HeroController {
     this.queuedBowDraw = false;
     this.isReloadingAnim = false;
     if (!this.weaponContainer.visible) {
-      this.actionLockTimer = 0.72;
-      this.transitionTo("jump_free", { fade: 0.09, restart: true, timeScale: 1.02 });
+      this.actionLockTimer = 0.78;
+      this.transitionTo("jump_free", { fade: 0.09, restart: true, timeScale: 0.96 });
       return;
     }
     const def = WEAPON_BY_ID[this.activeWeaponId];
     if (def.handMode === "left_bow") {
-      // Dedicated Mixamo `bow_Jump.fbx` timed cleanly to our ~0.87s lunar jump hang time!
-      this.arrowHideTimer = 0.75;
-      this.actionLockTimer = 0.78;
-      this.transitionTo("jump_bow", { fade: 0.1, restart: true, timeScale: 1.65 });
+      // Dedicated Mixamo `bow_Jump.fbx` (1.47s) timed cleanly to ~0.87s lunar jump hang time (clamped on last frame!)
+      this.arrowHideTimer = 0.78;
+      this.actionLockTimer = 0.82;
+      this.transitionTo("jump_bow", { fade: 0.1, restart: true, timeScale: 1.6 });
     } else if (def.handMode === "right_melee" || def.handMode === "right_staff") {
-      this.actionLockTimer = 0.75;
-      this.transitionTo("jump_melee", { fade: 0.1, restart: true, timeScale: 1.05 });
+      this.actionLockTimer = 0.8;
+      this.transitionTo("jump_melee", { fade: 0.1, restart: true, timeScale: 1.0 });
     } else {
-      // New Mixamo `Rifle_Jump_(1).fbx` takeoff/apex -> transitions into `Gun_Jump_Down.fbx` on landing!
-      this.actionLockTimer = 0.72;
-      this.transitionTo("jump_rifle", { fade: 0.08, restart: true, timeScale: 0.82 });
+      // Mixamo `Rifle_Jump_(1).fbx` (0.60s) @ 0.72x = 0.83s active arc, holding athletic landing pose if airborne longer!
+      this.actionLockTimer = 0.8;
+      this.transitionTo("jump_rifle", { fade: 0.08, restart: true, timeScale: 0.72 });
     }
   }
 
-  /** Smooth landing knee-absorb (`Gun_Jump_Down.fbx`) when touching down with Rifles or Pistol! */
+  /** Smooth landing knee-absorb (`Gun_Jump_Down.fbx`) when touching down with Rifles or Pistol — zero T-pose! */
   triggerLand(horizontalSpeed: number): void {
     if (this.currentState === "death") return;
     const def = WEAPON_BY_ID[this.activeWeaponId];
@@ -436,11 +446,12 @@ export class HeroController {
       this.weaponContainer.visible &&
       (def.handMode === "two_hand_rifle" || def.handMode === "right_pistol")
     ) {
-      // Shorter cushion when sprinting so landing flows right back into sprint without feeling sticky
-      this.actionLockTimer = horizontalSpeed > 3.0 ? 0.16 : 0.28;
-      this.transitionTo("jump_rifle_land", { fade: 0.08, restart: true, timeScale: 1.7 });
+      // Shorter cushion when sprinting so landing flows smoothly right back into 8-way sprint
+      this.actionLockTimer = horizontalSpeed > 3.0 ? 0.16 : 0.26;
+      this.transitionTo("jump_rifle_land", { fade: 0.08, restart: true, timeScale: 1.55 });
     } else {
-      this.actionLockTimer = Math.min(this.actionLockTimer, 0.12);
+      // Release lock quickly on touchdown for bow/melee so locomotion resumes seamlessly
+      this.actionLockTimer = Math.min(this.actionLockTimer, 0.1);
     }
   }
 

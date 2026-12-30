@@ -1,6 +1,6 @@
 import { Download, Gamepad2, Menu, X } from "lucide-react";
 import { useState, type MouseEvent } from "react";
-import { PAGE_ROUTES, type PageKey } from "../lib/routes";
+import { PAGE_ROUTES, toPublicPath, type PageKey } from "../lib/routes";
 import type { SiteContent } from "../types/content";
 import { ProximityHeading } from "./ProximityHeading";
 
@@ -37,7 +37,7 @@ export function Navbar({ brand, currentPage, onNavigate, onPlayClick }: NavbarPr
       <header className="navbar">
         <div className="container navbar-inner">
           <a
-            href={PAGE_ROUTES.home.path}
+            href={toPublicPath("home")}
             className="brand-mark"
             aria-label={`${brand.brandName} home`}
             onClick={(e) => handleNavClick(e, "home")}
@@ -75,7 +75,7 @@ export function Navbar({ brand, currentPage, onNavigate, onPlayClick }: NavbarPr
               return (
                 <a
                   key={key}
-                  href={route.path}
+                  href={toPublicPath(key)}
                   className={isActive ? "is-active" : undefined}
                   aria-current={isActive ? "page" : undefined}
                   onClick={(e) => handleNavClick(e, key)}

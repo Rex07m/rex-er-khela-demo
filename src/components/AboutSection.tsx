@@ -1,4 +1,5 @@
 import { Globe, Layers, User } from "lucide-react";
+import { assetUrl } from "../lib/assetUrl";
 import type { SiteContent } from "../types/content";
 import ProfileCard from "./ProfileCard";
 import { ProximityHeading } from "./ProximityHeading";
@@ -33,7 +34,7 @@ export function AboutSection({ brand, pillars, onContactClick }: AboutSectionPro
               statusColor="#2ce6ff"
               contactText="Contact"
               avatarUrl={brand.avatar}
-              miniAvatarUrl="/assets/rex-creator-favicon.jpg"
+              miniAvatarUrl={assetUrl("/assets/rex-creator-favicon.jpg")}
               holo={0.82}
               glare={0.55}
               tiltStrength={12}

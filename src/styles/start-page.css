@@ -151,6 +151,16 @@
   text-shadow: 0 2px 12px rgba(2, 6, 18, 0.9);
 }
 
+@media (max-width: 560px) {
+  .start-expand-section .scroll-expand__title {
+    padding-bottom: 5.8rem;
+  }
+  .start-expand-section .scroll-expand__hint {
+    bottom: 3.9rem;
+    font-size: 0.78rem;
+  }
+}
+
 .start-frame-hero {
   display: flex;
   flex-direction: column;

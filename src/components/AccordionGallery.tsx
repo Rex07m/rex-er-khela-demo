@@ -8,6 +8,7 @@ import {
   type MouseEvent,
 } from "react";
 import { gsap } from "gsap";
+import { assetUrl } from "../lib/assetUrl";
 
 import "../styles/AccordionGallery.css";
 
@@ -41,10 +42,10 @@ export interface AccordionGalleryProps {
 }
 
 const DEFAULT_ITEMS: AccordionGalleryItem[] = [
-  { image: "/assets/reel-1-storytelling.jpg", label: "Bengali Gaming Storytelling Reel", link: "#" },
-  { image: "/assets/reel-2-culture.jpg", label: "Bengali Gaming & Culture", link: "#" },
-  { image: "/assets/reel-3-smp.png", label: "Bangaliana SMP Community Lore", link: "#" },
-  { image: "/assets/reel-4-showcase.jpg", label: "Gameplay-First Gear & App Showcase", link: "#" },
+  { image: assetUrl("/assets/reel-1-storytelling.jpg"), label: "Bengali Gaming Storytelling Reel", link: "#" },
+  { image: assetUrl("/assets/reel-2-culture.jpg"), label: "Bengali Gaming & Culture", link: "#" },
+  { image: assetUrl("/assets/reel-3-smp.png"), label: "Bangaliana SMP Community Lore", link: "#" },
+  { image: assetUrl("/assets/reel-4-showcase.jpg"), label: "Gameplay-First Gear & App Showcase", link: "#" },
 ];
 
 const AccordionGallery = ({

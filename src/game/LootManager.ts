@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { assetUrl } from "../lib/assetUrl";
 import type { ArenaEnvironment } from "./ArenaEnvironment";
 
 export type LootKind = "medkit" | "cash" | "chest";
@@ -23,9 +24,9 @@ interface ActiveLootItem {
 }
 
 const LOOT_URLS: Record<LootKind, string> = {
-  medkit: "/models/loot/medkit.glb",
-  cash: "/models/loot/cash_bundle.glb",
-  chest: "/models/loot/treasure_chest.glb",
+  medkit: assetUrl("/models/loot/medkit.glb"),
+  cash: assetUrl("/models/loot/cash_bundle.glb"),
+  chest: assetUrl("/models/loot/treasure_chest.glb"),
 };
 
 export class LootManager {

@@ -220,7 +220,7 @@ const ScrollExpand = ({
       window.removeEventListener("resize", onResize);
       ro.disconnect();
     };
-  }, [applyProgress, useWindowScroll]);
+  }, [applyProgress, useWindowScroll, startWidth, startHeight, mediaZoom, enabled]);
 
   const media =
     mediaType === "video" ? (

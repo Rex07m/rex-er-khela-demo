@@ -1,29 +1,25 @@
-# REX ER KHELA (রেক্স এর খেলা) — Bengali Gaming Portfolio, 3D Face Shooter & Separate Admin Studio
+# REX ER KHELA (`রেক্স এর খেলা`) — 3D Creator Portfolio, Media Kit & Moon Arena Shooter
 
-Multi-page, multi-CSS creator brand platform built with a **Bengali Cream, Crimson Red & Obsidian Black** rounded 3D design system, featuring a **Three.js 3D Face Shooter mini-game (`REX 3D Blaster`)**, preset + custom partnership plan builder, and a **physically separated Admin Website** running on its own port.
+Official interactive 3D creator portfolio, verified media kit, and playable PUBG-style 3rd-person Moon Crater 3D shooter for **Pritam Das (`@rexerkhela`)**.
 
-## Dual-Website Architecture
-1. **Public Portfolio Website (`http://127.0.0.1:3001` prod / `5173` dev)**
-   - `/` — Creator Home (3D portrait stage, rotating 3D cube & wireframe icosahedron, Cream scoreboard with Followers / Total Reach / Total Saves / Posts, and embedded 3D Face Shooter)
-   - `/media-kit` — Instagram Media Kit (Followers, Total Reach, Total Saves, Likes/Comments, Timeline Chart, Content Mix, Demographics, PDF export — zero Views or Shares clutter)
-   - `/portfolio` — Reels & Work Showcase with 3D hover cards and detail modals
-   - `/partnerships` — Choose Preset Plan + **Custom Plan Request** deliverables builder
-   - `/arcade` — Full **REX 3D Blaster** WebGL Shooter featuring the creator's face emblem + SQLite leaderboard
-   - `/account` — Brand / Partner Portal
-2. **Separate Owner Admin Website (`http://127.0.0.1:3002` prod / `5174` dev)**
-   - Completely isolated bundle (`admin-app/` -> `dist-admin/`) and API surface (`/api/admin/*`)
-   - Update Instagram Followers, Total Reach, Total Saves, Niche, Demographics, Reels, Preset Plans, and review Preset + Custom Plan Requests
+**Live Demo:** https://rex07m.github.io/rex-er-khela-demo/
 
-## Run Locally
+## Highlights
+- **8-Page Multi-Page Experience:** Dedicated Start (`/`), Home (`/home`), About (`/about`), Verified Stats (`/stats`), Content Gallery (`/gallery`), Brand Work (`/brand-work`), Services (`/services`), and Contact (`/contact`) routes with WebGL2 `<LiquidDrag />` page transitions.
+- **Interactive Starting Page:** Logo-only `<ScrollExpand />` showcase over the extended halftone logo backdrop, drifting `<ShapeGrid />`, crimson WebGL2 `<GlowCursor />`, directional Gyroscope cursor, `<TechText />`, and looping REX theme song with Pause/Play control.
+- **Interactive 3D Portfolio & Gallery:** Three.js + Rapier floating 3D shapes, `<AccordionGallery />` + flippable 3D `<TiltedCard />` Reel cards, holographic `<ProfileCard />`, `<VariableProximity />` headings, and `<RotatingText />`.
+- **Lazy-Loaded 3D Moon Crater Shooter ("Creator Arena"):** Separate 3D Lobby with persistent cash bank, 5 Primary + 4 Secondary weapons with Blender-calibrated grips, 47 Mixamo animations (8-way sprints, directional crouch walks, turns, real archery draw/recoil/crouch/jump, two-phase rifle jump/landing), stride-matched movement physics, volcanic obstacles & lava hazards, NPC waves, and Shadow Core Overlord boss.
+- **100% Free & Content-Driven:** All creator copy, stats, Reels, and services live in `public/content.json`.
+
+## Local Development
 ```bash
 npm install
-npm run dev      # runs API (3001 + 3002), Public Vite (5173), and Admin Vite (5174)
+npm run dev
 ```
 
-### Production Build & Start
+## Production Build
 ```bash
+npm run typecheck
 npm run build
-npm run start:win
+npm run preview
 ```
-- Public Website: `http://127.0.0.1:3001`
-- Separate Admin Website: `http://127.0.0.1:3002`

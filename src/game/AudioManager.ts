@@ -1,3 +1,4 @@
+import { assetUrl } from "../lib/assetUrl";
 import type { GameSettings } from "./settingsStore";
 import type { WeaponId } from "./weaponsData";
 
@@ -111,7 +112,7 @@ export class AudioManager {
     await Promise.all(
       entries.map(async ([key, url]) => {
         try {
-          const res = await fetch(url);
+          const res = await fetch(assetUrl(url));
           if (!res.ok) return;
           const arr = await res.arrayBuffer();
           if (this.disposed) return;

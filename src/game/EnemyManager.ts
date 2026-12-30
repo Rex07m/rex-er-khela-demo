@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { assetUrl } from "../lib/assetUrl";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { ArenaEnvironment } from "./ArenaEnvironment";
 import type { CombatPool, ProjectileHitTarget } from "./CombatPool";
@@ -56,7 +57,7 @@ const ARCHETYPE_CONFIG: Record<
   }
 > = {
   npc_1: {
-    url: "/models/enemies/npc_1.glb",
+    url: assetUrl("/models/enemies/npc_1.glb"),
     name: "Spec-Ops Trooper",
     maxHp: 90,
     speed: 4.1,
@@ -66,7 +67,7 @@ const ARCHETYPE_CONFIG: Record<
     isBoss: false,
   },
   npc_2: {
-    url: "/models/enemies/npc_2.glb",
+    url: assetUrl("/models/enemies/npc_2.glb"),
     name: "Frost Warrior",
     maxHp: 145,
     speed: 5.0,
@@ -76,7 +77,7 @@ const ARCHETYPE_CONFIG: Record<
     isBoss: false,
   },
   boss_level_1: {
-    url: "/models/enemies/boss_level_1.glb",
+    url: assetUrl("/models/enemies/boss_level_1.glb"),
     name: "SHADOW CORE OVERLORD",
     maxHp: 680,
     speed: 3.7,

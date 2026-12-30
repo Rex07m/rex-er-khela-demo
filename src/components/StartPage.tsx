@@ -1,5 +1,6 @@
 import { ArrowRight, Download, Gamepad2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { assetUrl } from "../lib/assetUrl";
 import type { PageKey } from "../lib/routes";
 import type { SiteContent } from "../types/content";
 import ScrollExpand from "./ScrollExpand";
@@ -36,7 +37,7 @@ export function StartPage({
       {/* Full-Viewport Extended REX Logo Background + Restored Ambient Lights */}
       <div className="start-logo-backdrop" aria-hidden="true">
         <img
-          src="/assets/rex-logo-bg-extended.jpg"
+          src={assetUrl("/assets/rex-logo-bg-extended.jpg")}
           alt=""
           className="start-logo-bg-img"
         />
@@ -101,7 +102,7 @@ export function StartPage({
       {/* Single Clean Scroll-To-Expand Logo Showcase */}
       <section className="start-expand-section" aria-label="REX ER KHELA Starting Showcase">
         <ScrollExpand
-          src="/assets/rex-logo-scroll-expand.jpg"
+          src={assetUrl("/assets/rex-logo-scroll-expand.jpg")}
           alt="REX ER KHELA Official Logo"
           scrollHint="Scroll to expand ↓"
           startWidth={isMobile ? 80 : 34}

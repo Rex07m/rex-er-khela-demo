@@ -1,3 +1,5 @@
+import { APP_BASE, assetUrl } from "./assetUrl";
+
 export type PageKey =
   | "start"
   | "home"
@@ -28,7 +30,7 @@ export const PAGE_ROUTES: Record<PageKey, PageRouteMeta> = {
     path: "/",
     docTitle: "REX ER KHELA · রেক্স এর খেলা — Interactive Start",
     transitionTitle: "REX PLAYGROUND",
-    transitionImage: "/assets/rex-creator-optimized.jpg",
+    transitionImage: assetUrl("/assets/rex-creator-optimized.jpg"),
     transitionBg: "#0d0814",
     summary: "Interactive ScrollExpand intro, draggable stickers, and Hype Meter.",
   },
@@ -39,7 +41,7 @@ export const PAGE_ROUTES: Record<PageKey, PageRouteMeta> = {
     path: "/home",
     docTitle: "Home · REX ER KHELA — 3D Creator Portfolio",
     transitionTitle: "HOME",
-    transitionImage: "/assets/rex-og.png",
+    transitionImage: assetUrl("/assets/rex-og.png"),
     transitionBg: "#16070d",
     summary: "Creator overview, live stats snapshot, and 3D Arena launchpad.",
   },
@@ -50,7 +52,7 @@ export const PAGE_ROUTES: Record<PageKey, PageRouteMeta> = {
     path: "/about",
     docTitle: "About Pritam Das · REX ER KHELA",
     transitionTitle: "ABOUT REX",
-    transitionImage: "/assets/rex-creator-optimized.jpg",
+    transitionImage: assetUrl("/assets/rex-creator-optimized.jpg"),
     transitionBg: "#100818",
     summary: "Holographic creator card, Bengali gaming story, and content pillars.",
   },
@@ -61,7 +63,7 @@ export const PAGE_ROUTES: Record<PageKey, PageRouteMeta> = {
     path: "/stats",
     docTitle: "Verified Audience Stats · REX ER KHELA",
     transitionTitle: "STATS KIT",
-    transitionImage: "/assets/rex-og.png",
+    transitionImage: assetUrl("/assets/rex-og.png"),
     transitionBg: "#061118",
     summary: "Real dated Instagram Insights, format mix, and YouTube metrics.",
   },
@@ -72,7 +74,7 @@ export const PAGE_ROUTES: Record<PageKey, PageRouteMeta> = {
     path: "/gallery",
     docTitle: "Content Gallery · REX ER KHELA",
     transitionTitle: "GALLERY",
-    transitionImage: "/assets/rex-creator-optimized.jpg",
+    transitionImage: assetUrl("/assets/rex-creator-optimized.jpg"),
     transitionBg: "#150711",
     summary: "Featured 9:16 Bengali gaming Reels, SMP lore, and 3D tilt cards.",
   },
@@ -83,7 +85,7 @@ export const PAGE_ROUTES: Record<PageKey, PageRouteMeta> = {
     path: "/brand-work",
     docTitle: "Brand Work & Community · REX ER KHELA",
     transitionTitle: "BRAND WORK",
-    transitionImage: "/assets/rex-og.png",
+    transitionImage: assetUrl("/assets/rex-og.png"),
     transitionBg: "#14090c",
     summary: "Bangaliana SMP community hub and creator-native brand blueprints.",
   },
@@ -94,7 +96,7 @@ export const PAGE_ROUTES: Record<PageKey, PageRouteMeta> = {
     path: "/services",
     docTitle: "Services & Rates · REX ER KHELA",
     transitionTitle: "PACKAGES",
-    transitionImage: "/assets/rex-og.png",
+    transitionImage: assetUrl("/assets/rex-og.png"),
     transitionBg: "#18080e",
     summary: "Partnership packages, Reel bundles, UGC clips, and SMP activations.",
   },
@@ -105,7 +107,7 @@ export const PAGE_ROUTES: Record<PageKey, PageRouteMeta> = {
     path: "/contact",
     docTitle: "Contact & Media Kit · REX ER KHELA",
     transitionTitle: "CONTACT",
-    transitionImage: "/assets/rex-creator-optimized.jpg",
+    transitionImage: assetUrl("/assets/rex-creator-optimized.jpg"),
     transitionBg: "#081219",
     summary: "Campaign inquiry form, direct email, social channels, and PDF kit.",
   },
@@ -125,11 +127,24 @@ const PATH_TO_PAGE = new Map<string, PageKey>(
   Object.values(PAGE_ROUTES).map((route) => [route.path, route.key]),
 );
 
+const BASE_NO_TRAILING = APP_BASE.replace(/\/+$/, "");
+
+/** Returns the browser URL path prefixed cleanly with `APP_BASE` (e.g. `/rex-er-khela-demo/gallery`). */
+export function toPublicPath(page: PageKey): string {
+  const rel = PAGE_ROUTES[page].path;
+  if (!BASE_NO_TRAILING) return rel;
+  return rel === "/" ? APP_BASE : `${BASE_NO_TRAILING}${rel}`;
+}
+
 export function resolvePageFromLocation(loc: Pick<Location, "pathname" | "hash">): PageKey {
   const hashKey = loc.hash.replace(/^#/, "").trim().toLowerCase();
   if (hashKey === "top") return "home";
   if (hashKey in PAGE_ROUTES) return hashKey as PageKey;
 
-  const normalizedPath = loc.pathname.replace(/\/+$/, "") || "/";
+  let pathname = loc.pathname;
+  if (BASE_NO_TRAILING && pathname.startsWith(BASE_NO_TRAILING)) {
+    pathname = pathname.slice(BASE_NO_TRAILING.length) || "/";
+  }
+  const normalizedPath = pathname.replace(/\/+$/, "") || "/";
   return PATH_TO_PAGE.get(normalizedPath) ?? "start";
 }
