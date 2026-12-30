@@ -1,7 +1,7 @@
 import Lenis from "lenis";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { AboutSection } from "./components/AboutSection";
 import { BrandWorkSection } from "./components/BrandWorkSection";
 import { ContactSection } from "./components/ContactSection";
@@ -9,13 +9,14 @@ import { GallerySection } from "./components/GallerySection";
 import { HeroSection } from "./components/HeroSection";
 import { Navbar } from "./components/Navbar";
 import { PlayBannerSection } from "./components/PlayBannerSection";
-import { PlayModalDialog } from "./components/PlayModalDialog";
 import { ServicesSection } from "./components/ServicesSection";
 import { StatsSection } from "./components/StatsSection";
 import { detectDeviceCapabilities } from "./lib/deviceCaps";
 import { loadContent } from "./lib/loadContent";
 import { HeroSceneManager } from "./scene/HeroSceneManager";
 import type { SiteContent } from "./types/content";
+
+const GameOverlay = lazy(() => import("./game/GameOverlay"));
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -104,6 +105,24 @@ export function App() {
     sceneRef.current?.bounceShapes();
   }
 
+  function handleOpenArena() {
+    sceneRef.current?.setPaused(true);
+    setPlayOpen(true);
+  }
+
+  function handleExitArena() {
+    setPlayOpen(false);
+    sceneRef.current?.setPaused(motionPaused);
+  }
+
+  function handleWorkWithMeFromArena() {
+    handleExitArena();
+    window.setTimeout(() => {
+      const contactEl = document.getElementById("contact");
+      contactEl?.scrollIntoView({ behavior: caps.prefersReducedMotion ? "auto" : "smooth" });
+    }, 80);
+  }
+
   function handleSelectService(serviceTitle: string) {
     setSelectedPackage(serviceTitle);
     const contactEl = document.getElementById("contact");
@@ -146,7 +165,7 @@ export function App() {
       )}
 
       <div className="site-shell">
-        <Navbar brand={content.brand} onPlayClick={() => setPlayOpen(true)} />
+        <Navbar brand={content.brand} onPlayClick={handleOpenArena} />
 
         <main id="main-content">
           <HeroSection
@@ -157,7 +176,7 @@ export function App() {
             onToggleMotion={handleToggleMotion}
             onEnableTilt={() => void handleEnableTilt()}
             onBounceShapes={handleBounceShapes}
-            onPlayClick={() => setPlayOpen(true)}
+            onPlayClick={handleOpenArena}
           />
 
           <AboutSection brand={content.brand} pillars={content.pillars} />
@@ -179,7 +198,7 @@ export function App() {
             onSelectService={handleSelectService}
           />
 
-          <PlayBannerSection game={content.game} onPlayClick={() => setPlayOpen(true)} />
+          <PlayBannerSection game={content.game} onPlayClick={handleOpenArena} />
 
           <ContactSection
             brand={content.brand}
@@ -200,13 +219,34 @@ export function App() {
         </footer>
       </div>
 
-      <PlayModalDialog
-        open={playOpen}
-        game={content.game}
-        prefersReducedMotion={caps.prefersReducedMotion}
-        webglSupported={caps.webglSupported}
-        onClose={() => setPlayOpen(false)}
-      />
+      {playOpen ? (
+        <Suspense
+          fallback={
+            <div
+              style={{
+                position: "fixed",
+                inset: 0,
+                zIndex: 100,
+                display: "grid",
+                placeItems: "center",
+                background: "rgba(7, 6, 13, 0.92)",
+                color: "var(--accent-cream)",
+                fontFamily: "var(--font-mono)",
+              }}
+            >
+              Launching Creator Arena...
+            </div>
+          }
+        >
+          <GameOverlay
+            prefersReducedMotion={caps.prefersReducedMotion}
+            webglSupported={caps.webglSupported}
+            instagramUrl={content.brand.socials.instagram}
+            onExit={handleExitArena}
+            onWorkWithMe={handleWorkWithMeFromArena}
+          />
+        </Suspense>
+      ) : null}
     </>
   );
 }
