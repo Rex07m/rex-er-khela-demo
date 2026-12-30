@@ -34,6 +34,7 @@ ASSETS_DIR = os.path.join(PROJECT_DIR, "my-assets")
 MIXAMO_DIR = os.path.join(ASSETS_DIR, "mixamo")
 EXTRA_DIR = os.path.join(MIXAMO_DIR, "extra")
 PACK2_DIR = os.path.join(MIXAMO_DIR, "pack2")
+PACK3_DIR = os.path.join(MIXAMO_DIR, "pack3")
 SHOOTER_DIR = os.path.join(MIXAMO_DIR, "Shooter_Pack")
 LITE_DIR = os.path.join(MIXAMO_DIR, "Lite_Rifle_Pack")
 INSPECT_DIR = os.path.join(ASSETS_DIR, "inspect")
@@ -66,7 +67,9 @@ CLIPS = [
     ("sword_slash",            os.path.join(EXTRA_DIR,   "sword_slash.fbx"),                    True,  False),
     ("staff_idle",             os.path.join(EXTRA_DIR,   "staff_idle.fbx"),                     False, False),
     ("staff_slash",            os.path.join(EXTRA_DIR,   "staff_slash.fbx"),                    True,  False),
-    ("jump_rifle",             os.path.join(EXTRA_DIR,   "jump_rifle.fbx"),                     True,  False),
+    ("jump_rifle",             os.path.join(PACK3_DIR,   "Rifle_Jump_1.fbx"),                   True,  False),
+    ("jump_rifle_land",        os.path.join(PACK3_DIR,   "Gun_Jump_Down.fbx"),                  True,  False),
+    ("jump_bow",               os.path.join(PACK3_DIR,   "bow_Jump.fbx"),                       True,  False),
     ("jump_melee",             os.path.join(EXTRA_DIR,   "jump_melee.fbx"),                     True,  False),
     ("jump_free",              os.path.join(EXTRA_DIR,   "jump_free.fbx"),                      True,  False),
 
@@ -80,18 +83,25 @@ CLIPS = [
     ("bow_draw",               os.path.join(PACK2_DIR,   "bow_Draw_Arrow.fbx"),                 False, False),
     ("bow_recoil",             os.path.join(PACK2_DIR,   "bow_Aim_Recoil.fbx"),                 False, False),
     ("bow_run",                os.path.join(PACK2_DIR,   "bow_Run_Forward.fbx"),                True,  False),
+    ("bow_sprint",             os.path.join(PACK3_DIR,   "bow_Sprint_Forward.fbx"),             True,  False),
     ("bow_crouch_walk_fwd",    os.path.join(PACK2_DIR,   "bow_Crouch_Walk_Forward.fbx"),        True,  False),
     ("bow_crouch_walk_back",   os.path.join(PACK2_DIR,   "bow_Crouch_Walk_Back.fbx"),           True,  False),
     ("bow_crouch_walk_left",   os.path.join(PACK2_DIR,   "bow_Crouch_Walk_Left.fbx"),           True,  False),
     ("bow_crouch_turn_left",   os.path.join(PACK2_DIR,   "bow_Crouch_Turn_Left_90.fbx"),        True,  True),
     ("bow_crouch_turn_right",  os.path.join(PACK2_DIR,   "bow_Crouch_Turn_Right_90.fbx"),       True,  True),
 
-    # --- 7 Standing Rifle Locomotion & Turn Clips (Shooter_Pack / Lite_Rifle_Pack) ---
+    # --- New Full 8-Directional Sprint Pack (pack3, replaces old Lite_Rifle_Pack sprint clips!) ---
+    ("sprint_fwd",             os.path.join(PACK3_DIR,   "Sprint_Forward.fbx"),                 True,  False),
+    ("sprint_fwd_left",        os.path.join(PACK3_DIR,   "Sprint_Forward_Left.fbx"),            True,  False),
+    ("sprint_fwd_right",       os.path.join(PACK3_DIR,   "Sprint_Forward_Right.fbx"),           True,  False),
+    ("sprint_left",            os.path.join(PACK3_DIR,   "Sprint_Left.fbx"),                    True,  False),
+    ("sprint_right",           os.path.join(PACK3_DIR,   "Sprint_Right.fbx"),                   True,  False),
+    ("sprint_back",            os.path.join(PACK3_DIR,   "Sprint_Backward.fbx"),                True,  False),
+    ("sprint_back_left",       os.path.join(PACK3_DIR,   "Sprint_Backward_Left.fbx"),           True,  False),
+    ("sprint_back_right",      os.path.join(PACK3_DIR,   "Sprint_Backward_Right.fbx"),          True,  False),
+
+    # --- Standing Rifle Walk-Back & Standing 90-deg Turns ---
     ("walk_back",              os.path.join(SHOOTER_DIR, "walking backwards.fbx"),              True,  False),
-    ("run_sprint",             os.path.join(LITE_DIR,    "run forward.fbx"),                    True,  False),
-    ("run_back",               os.path.join(LITE_DIR,    "run backward.fbx"),                   True,  False),
-    ("strafe_left",            os.path.join(LITE_DIR,    "run left.fbx"),                       True,  False),
-    ("strafe_right",           os.path.join(LITE_DIR,    "run right.fbx"),                      True,  False),
     ("stand_turn_left",        os.path.join(LITE_DIR,    "turn 90 left.fbx"),                   True,  True),
     ("stand_turn_right",       os.path.join(LITE_DIR,    "turn 90 right.fbx"),                  True,  True),
 ]
@@ -596,14 +606,13 @@ def main():
     hand_audit = {}
     renders = []
     render_targets = {
-        "bow_aim_idle":        "verify_bow_aim_idle.png",
-        "bow_draw":            "verify_bow_draw.png",
-        "bow_recoil":          "verify_bow_recoil.png",
-        "bow_run":             "verify_bow_run.png",
-        "bow_crouch_walk_fwd": "verify_bow_crouch_walk_fwd.png",
-        "crouch":              "verify_crouch_idle.png",
-        "crouch_walk_fwd":     "verify_crouch_walk_fwd.png",
-        "turn_left":           "verify_turn_left.png",
+        "sprint_fwd":       "verify_sprint_fwd.png",
+        "sprint_left":      "verify_sprint_left.png",
+        "sprint_back":      "verify_sprint_back.png",
+        "bow_sprint":       "verify_bow_sprint.png",
+        "jump_rifle":       "verify_jump_rifle_new.png",
+        "jump_rifle_land":  "verify_jump_rifle_land.png",
+        "jump_bow":         "verify_jump_bow.png",
     }
     hand_audit_targets = {"idle", "reload", "sword_idle", "staff_idle", "bow_aim_idle", "bow_draw", "crouch"}
 

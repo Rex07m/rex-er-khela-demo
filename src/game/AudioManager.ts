@@ -205,9 +205,9 @@ export class AudioManager {
     const buf = this.buffers.get("footsteps");
     if (!ctx || !this.sfxGain || !buf) return;
 
-    // Speed & volume tuned strictly to user spec: normal walk, faster run, slower crouch!
-    const rate = gait === "run" ? 1.48 : gait === "crouch" ? 0.68 : 1.0;
-    const vol = gait === "run" ? 0.68 : gait === "crouch" ? 0.28 : 0.48;
+    // Speed & volume synced to stride speeds: normal walk, faster 6.45 m/s sprint, slower crouch!
+    const rate = gait === "run" ? 1.58 : gait === "crouch" ? 0.68 : 1.0;
+    const vol = gait === "run" ? 0.72 : gait === "crouch" ? 0.28 : 0.48;
 
     if (!this.footstepSource || !this.footstepGain) {
       const src = ctx.createBufferSource();

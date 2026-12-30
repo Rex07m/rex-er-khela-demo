@@ -10,10 +10,14 @@ export type HeroAnimState =
   | "walk"
   | "walk_back"
   | "run"
-  | "run_sprint"
-  | "run_back"
-  | "strafe_left"
-  | "strafe_right"
+  | "sprint_fwd"
+  | "sprint_fwd_left"
+  | "sprint_fwd_right"
+  | "sprint_left"
+  | "sprint_right"
+  | "sprint_back"
+  | "sprint_back_left"
+  | "sprint_back_right"
   | "stand_turn_left"
   | "stand_turn_right"
   | "crouch"
@@ -37,12 +41,15 @@ export type HeroAnimState =
   | "bow_draw"
   | "bow_recoil"
   | "bow_run"
+  | "bow_sprint"
   | "bow_crouch_walk_fwd"
   | "bow_crouch_walk_back"
   | "bow_crouch_walk_left"
   | "bow_crouch_turn_left"
   | "bow_crouch_turn_right"
   | "jump_rifle"
+  | "jump_rifle_land"
+  | "jump_bow"
   | "jump_melee"
   | "jump_free";
 
@@ -72,12 +79,17 @@ const CLIP_NATIVE_SPEED: Partial<Record<HeroAnimState, number>> = {
   walk: 0.89,
   walk_back: 1.06,
   run: 2.82,
-  run_sprint: 4.31,
-  run_back: 4.31,
-  strafe_left: 4.31,
-  strafe_right: 4.31,
+  sprint_fwd: 6.47,
+  sprint_fwd_left: 6.47,
+  sprint_fwd_right: 6.47,
+  sprint_left: 6.69,
+  sprint_right: 6.47,
+  sprint_back: 6.47,
+  sprint_back_left: 6.53,
+  sprint_back_right: 6.47,
   sword_run: 3.89,
   bow_run: 3.24,
+  bow_sprint: 4.59,
   crouch_walk_fwd: 1.84,
   crouch_walk_fwd_left: 1.84,
   crouch_walk_back_right: 1.84,
@@ -94,6 +106,8 @@ const ONE_SHOT_STATES = new Set<HeroAnimState>([
   "bow_draw",
   "bow_recoil",
   "jump_rifle",
+  "jump_rifle_land",
+  "jump_bow",
   "jump_melee",
   "jump_free",
 ]);
@@ -394,17 +408,39 @@ export class HeroController {
     this.queuedBowDraw = false;
     this.isReloadingAnim = false;
     if (!this.weaponContainer.visible) {
-      this.actionLockTimer = 0.56;
-      this.transitionTo("jump_free", { fade: 0.1, restart: true, timeScale: 1.15 });
+      this.actionLockTimer = 0.72;
+      this.transitionTo("jump_free", { fade: 0.09, restart: true, timeScale: 1.02 });
       return;
     }
     const def = WEAPON_BY_ID[this.activeWeaponId];
-    if (def.handMode === "right_melee" || def.handMode === "right_staff" || def.handMode === "left_bow") {
-      this.actionLockTimer = 0.58;
-      this.transitionTo("jump_melee", { fade: 0.1, restart: true, timeScale: 1.18 });
+    if (def.handMode === "left_bow") {
+      // Dedicated Mixamo `bow_Jump.fbx` timed cleanly to our ~0.87s lunar jump hang time!
+      this.arrowHideTimer = 0.75;
+      this.actionLockTimer = 0.78;
+      this.transitionTo("jump_bow", { fade: 0.1, restart: true, timeScale: 1.65 });
+    } else if (def.handMode === "right_melee" || def.handMode === "right_staff") {
+      this.actionLockTimer = 0.75;
+      this.transitionTo("jump_melee", { fade: 0.1, restart: true, timeScale: 1.05 });
     } else {
-      this.actionLockTimer = 0.52;
-      this.transitionTo("jump_rifle", { fade: 0.1, restart: true, timeScale: 1.05 });
+      // New Mixamo `Rifle_Jump_(1).fbx` takeoff/apex -> transitions into `Gun_Jump_Down.fbx` on landing!
+      this.actionLockTimer = 0.72;
+      this.transitionTo("jump_rifle", { fade: 0.08, restart: true, timeScale: 0.82 });
+    }
+  }
+
+  /** Smooth landing knee-absorb (`Gun_Jump_Down.fbx`) when touching down with Rifles or Pistol! */
+  triggerLand(horizontalSpeed: number): void {
+    if (this.currentState === "death") return;
+    const def = WEAPON_BY_ID[this.activeWeaponId];
+    if (
+      this.weaponContainer.visible &&
+      (def.handMode === "two_hand_rifle" || def.handMode === "right_pistol")
+    ) {
+      // Shorter cushion when sprinting so landing flows right back into sprint without feeling sticky
+      this.actionLockTimer = horizontalSpeed > 3.0 ? 0.16 : 0.28;
+      this.transitionTo("jump_rifle_land", { fade: 0.08, restart: true, timeScale: 1.7 });
+    } else {
+      this.actionLockTimer = Math.min(this.actionLockTimer, 0.12);
     }
   }
 
@@ -528,13 +564,26 @@ export class HeroController {
     return "idle";
   }
 
+  /** Maps any 360-degree movement direction (localFwd, localRight) to the exact 45-degree Sprint clip! */
+  private pick8WaySprintState(localFwd: number, localRight: number): HeroAnimState {
+    const angleDeg = (Math.atan2(localRight, localFwd) * 180) / Math.PI;
+    if (angleDeg >= -22.5 && angleDeg < 22.5) return "sprint_fwd";
+    if (angleDeg >= 22.5 && angleDeg < 67.5) return "sprint_fwd_right";
+    if (angleDeg >= 67.5 && angleDeg < 112.5) return "sprint_right";
+    if (angleDeg >= 112.5 && angleDeg < 157.5) return "sprint_back_right";
+    if (angleDeg >= 157.5 || angleDeg < -157.5) return "sprint_back";
+    if (angleDeg >= -157.5 && angleDeg < -112.5) return "sprint_back_left";
+    if (angleDeg >= -112.5 && angleDeg < -67.5) return "sprint_left";
+    return "sprint_fwd_left";
+  }
+
   private pickLocomotionState(input: HeroUpdateInput): HeroAnimState {
     const mode = WEAPON_BY_ID[this.activeWeaponId].handMode;
     const moving = input.horizontalSpeed > 0.2;
     const turning = !moving && Math.abs(input.yawVelocity) > 0.72;
     const { localFwd, localRight, isCrouching, isSprinting, isAds } = input;
 
-    // 1. ARCHERY BOW (9 dedicated real Mixamo bow animations!)
+    // 1. ARCHERY BOW (11 dedicated real Mixamo bow animations!)
     if (mode === "left_bow") {
       if (isCrouching) {
         if (moving) {
@@ -547,7 +596,9 @@ export class HeroController {
         }
         return "crouch";
       }
-      if (moving) return "bow_run";
+      if (moving) {
+        return isSprinting ? "bow_sprint" : "bow_run";
+      }
       return "bow_aim_idle";
     }
 
@@ -565,7 +616,7 @@ export class HeroController {
       return mode === "right_melee" ? "sword_idle" : "staff_idle";
     }
 
-    // 3. RIFLES & SIDEARM PISTOL (Full directional standing + crouched locomotion + turns!)
+    // 3. RIFLES & SIDEARM PISTOL (Full 8-way sprint, directional crouch walk, ADS aim-walk & turns!)
     if (isCrouching) {
       if (moving) {
         if (localFwd < -0.28) return "crouch_walk_back_right";
@@ -583,16 +634,15 @@ export class HeroController {
       if (isAds) {
         return localFwd < -0.32 ? "walk_back" : "walk";
       }
-      // Distinct lateral strafing
-      if (Math.abs(localRight) > Math.abs(localFwd) * 1.15) {
-        return localRight < 0 ? "strafe_left" : "strafe_right";
+      // Full 360-degree 8-directional athletic sprinting (Shift + ANY WASD)!
+      if (isSprinting) {
+        return this.pick8WaySprintState(localFwd, localRight);
       }
-      // Moving backward
-      if (localFwd < -0.32) {
-        return isSprinting ? "run_back" : "walk_back";
+      // Normal standing walk/jog
+      if (localFwd < -0.35 && Math.abs(localFwd) >= Math.abs(localRight)) {
+        return "walk_back";
       }
-      // Forward sprint vs tactical combat walk/jog
-      return isSprinting ? "run_sprint" : "run";
+      return "run";
     }
 
     if (turning) {
@@ -715,7 +765,7 @@ export class HeroController {
     }
 
     this.root.updateMatrixWorld(true);
-    this.updateWeaponPlacement(dt, isLobby, isDead, isVictory, input.isAds, aimDirWorld);
+    this.updateWeaponPlacement(dt, isLobby, isDead, isVictory, input.isAds, input.isSprinting, aimDirWorld);
   }
 
   /**
@@ -742,6 +792,7 @@ export class HeroController {
     isDead: boolean,
     isVictory: boolean,
     isAds: boolean,
+    isSprinting: boolean,
     aimDirWorld?: THREE.Vector3,
   ): void {
     if (!this.activeWeaponObj || !this.rightHandBone || !this.weaponContainer.visible) {
@@ -765,6 +816,8 @@ export class HeroController {
       !isVictory &&
       !this.isReloadingAnim &&
       this.currentState !== "jump_rifle" &&
+      this.currentState !== "jump_rifle_land" &&
+      this.currentState !== "jump_bow" &&
       this.currentState !== "jump_melee" &&
       this.currentState !== "jump_free" &&
       this.currentState !== "hit";
@@ -780,9 +833,8 @@ export class HeroController {
         this.tmpTargetQuat,
       );
 
-      // 2. When aiming/firing/moving (NOT reloading!), blend cleanly onto the two-hand palm support axis + crosshair aim!
+      // 2. When aiming/walking/crouching/shooting (NOT reloading/jumping!), blend onto the two-hand palm support axis!
       if (inActiveAim && this.leftHandBone) {
-        // Compute level hand-to-hand barrel axis seated right inside REX's cupped left palm
         this.tmpAim.subVectors(this.tmpLh, this.tmpRh);
         if (this.tmpAim.lengthSq() < 0.015) {
           this.tmpAim.copy(this.tmpFwd);
@@ -790,16 +842,16 @@ export class HeroController {
           this.tmpAim.normalize();
         }
         if (aimDirWorld) {
-          this.tmpAim.lerp(aimDirWorld, isAds ? 0.62 : 0.38).normalize();
+          // During low-carry athletic sprint, keep rifle tight to the hands; during ADS/aiming, track crosshair closely
+          const aimPull = isAds ? 0.62 : isSprinting ? 0.12 : 0.38;
+          this.tmpAim.lerp(aimDirWorld, aimPull).normalize();
         }
         this.tmpSide.crossVectors(this.worldUp, this.tmpAim).normalize();
         this.tmpUp.crossVectors(this.tmpAim, this.tmpSide).normalize();
         this.tmpMat.makeBasis(this.tmpSide, this.tmpUp, this.tmpAim);
         this.tmpAimQuat.setFromRotationMatrix(this.tmpMat);
 
-        // Slerp smoothly between bone palm grip and two-hand aimed axis so hands NEVER break!
-        this.tmpTargetQuat.slerp(this.tmpAimQuat, isAds ? 0.84 : 0.68);
-        // Apply smooth spring recoil kickback & muzzle climb
+        this.tmpTargetQuat.slerp(this.tmpAimQuat, isAds ? 0.84 : isSprinting ? 0.72 : 0.68);
         this.tmpTargetPos.addScaledVector(this.tmpAim, -this.recoilPos);
         if (Math.abs(this.recoilPitch) > 0.001) {
           this.tmpEuler.set(-this.recoilPitch, 0, 0, "XYZ");

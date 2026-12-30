@@ -216,7 +216,7 @@ export class ArenaEngine {
 
   private async bootstrap(): Promise<void> {
     try {
-      this.loadStatus = "Loading REX 3D Character (40 animations)...";
+      this.loadStatus = "Loading REX 3D Character (47 animations)...";
       this.emitHud();
       await this.hero.load((pct) => {
         if (this.disposed) return;
@@ -624,31 +624,46 @@ export class ArenaEngine {
       const localMove = this.input.getLocalMove();
       const inputLen = Math.hypot(localMove.forward, localMove.right);
       const hasMoveInput = inputLen > 0.05;
-      wantsSprint = this.input.isSprinting() && localMove.forward > 0.2 && !isAdsNow;
+      // Full 360-degree 8-directional sprinting enabled whenever Shift + ANY WASD is held (not ADS)!
+      wantsSprint = this.input.isSprinting() && hasMoveInput && !isAdsNow;
 
       if (wantsSprint && this.isCrouching) {
         this.isCrouching = false;
       }
 
-      // Animation-calibrated world speeds matching exact Mixamo stride speeds measured in Blender!
+      // Animation-calibrated world speeds matching EXACT Mixamo stride speeds measured in Blender!
       const activeMode = WEAPON_BY_ID[this.activeWeaponId].handMode;
       const isBow = activeMode === "left_bow";
-      const backpedalScale = localMove.forward < -0.25 ? 0.82 : 1.0;
+      const isBladeOrStaff = activeMode === "right_melee" || activeMode === "right_staff";
+      const movingBack = localMove.forward < -0.3;
+      const movingSide = Math.abs(localMove.right) > Math.abs(localMove.forward) * 1.1;
 
       let targetSpeed = 0;
       if (hasMoveInput) {
         if (this.isCrouching) {
           // Matches `crouch_walk_*` (1.84 m/s) & `bow_crouch_walk_*` (1.36–1.59 m/s) 1:1!
-          targetSpeed = (isBow ? 1.52 : 1.78) * backpedalScale;
+          targetSpeed = (isBow ? 1.52 : 1.78) * (movingBack ? 0.88 : 1.0);
         } else if (isAdsNow) {
           // Matches precision `walk` / `walk_back` (0.89–1.06 m/s) cleanly!
           targetSpeed = 1.28;
         } else if (wantsSprint) {
-          // Matches `run_sprint` (4.31 m/s), `sword_run` (3.89 m/s), `bow_run` (3.24 m/s)!
-          targetSpeed = isBow ? 4.15 : 4.6;
+          if (isBow) {
+            // Exact match to new `bow_Sprint_Forward.fbx` (4.59 m/s)!
+            targetSpeed = 4.6 * (movingBack ? 0.84 : 1.0);
+          } else if (isBladeOrStaff) {
+            // Matches `sword_run.fbx` (3.89 m/s) with athletic sprint tempo!
+            targetSpeed = 4.55 * (movingBack ? 0.85 : 1.0);
+          } else {
+            // Exact 1:1 match to new 8-way `Sprint_*.fbx` pack (6.47 m/s measured in Blender)!
+            targetSpeed = movingBack ? 5.55 : movingSide ? 5.95 : 6.45;
+          }
         } else {
-          // Matches tactical walk/jog `run` (2.82 m/s), `bow_run`, `sword_run`!
-          targetSpeed = (isBow ? 2.65 : 2.82) * backpedalScale;
+          // Normal standing walk/jog (`run` = 2.82 m/s, `bow_run` = 3.24 m/s, `walk_back` = 1.06 m/s)!
+          if (movingBack && !isBow && !isBladeOrStaff && Math.abs(localMove.forward) >= Math.abs(localMove.right)) {
+            targetSpeed = 1.65;
+          } else {
+            targetSpeed = isBow ? 2.85 : 2.82;
+          }
         }
       }
 
@@ -690,7 +705,7 @@ export class ArenaEngine {
       this.hero.pos.z += this.velZ * dt;
       this.arena.resolveHorizontalMovement(this.hero.pos, 0.56);
 
-      // Real Lunar Jump Physics & Grounding!
+      // Real Lunar Jump Physics & Smooth Touchdown (`Gun_Jump_Down.fbx`)!
       const groundY = this.arena.getGroundHeight(this.hero.pos.x, this.hero.pos.z);
       if (!this.isGrounded) {
         this.verticalVel -= MOON_GRAVITY * dt;
@@ -700,6 +715,7 @@ export class ArenaEngine {
           this.verticalVel = 0;
           this.isGrounded = true;
           this.audio.playLand();
+          this.hero.triggerLand(horizontalSpeed);
         }
       } else {
         this.hero.pos.y = groundY;
@@ -758,7 +774,7 @@ export class ArenaEngine {
       this.camera.position.lerp(this.camDesiredTmp, Math.min(1, dt * 6));
       this.camera.lookAt(this.camTargetTmp);
     } else {
-      const targetFov = isAdsNow ? 40 : gait === "run" ? 60 : 54;
+      const targetFov = isAdsNow ? 40 : gait === "run" ? 63 : 54;
       if (Math.abs(this.camera.fov - targetFov) > 0.05) {
         this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, 1 - Math.exp(-dt * 10));
         this.camera.updateProjectionMatrix();
