@@ -409,3 +409,58 @@ dialog.rex-dialog::backdrop {
     min-height: 52px;
   }
 }
+
+/* Combined Gyroscope Directional Arrow + Pigment Ink-Brush Trail Cursor */
+@media (hover: hover) and (pointer: fine) {
+  body.rex-custom-cursor-active,
+  body.rex-custom-cursor-active a,
+  body.rex-custom-cursor-active button,
+  body.rex-custom-cursor-active [role="button"] {
+    cursor: none !important;
+  }
+
+  body.rex-custom-cursor-active input,
+  body.rex-custom-cursor-active textarea,
+  body.rex-custom-cursor-active select {
+    cursor: text !important;
+  }
+}
+
+.rex-pigment-canvas {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  pointer-events: none;
+}
+
+.rex-gyro-cursor {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 96;
+  width: 26px;
+  height: 26px;
+  margin-left: -23.5px;
+  margin-top: -13px;
+  transform-origin: 23.5px 13px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.16s ease;
+  will-change: transform, opacity;
+  filter: drop-shadow(0 0 8px rgba(255, 42, 66, 0.72));
+}
+
+.rex-gyro-arrow-shape {
+  fill: var(--accent-cream);
+  stroke: var(--accent-crimson);
+  transition: fill 0.15s ease, stroke 0.15s ease;
+}
+
+.rex-gyro-cursor[data-interactive="true"] {
+  filter: drop-shadow(0 0 11px rgba(44, 230, 255, 0.85));
+}
+
+.rex-gyro-cursor[data-interactive="true"] .rex-gyro-arrow-shape {
+  fill: var(--accent-cyan);
+  stroke: #ffffff;
+}

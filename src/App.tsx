@@ -6,6 +6,7 @@ import { AboutSection } from "./components/AboutSection";
 import { BrandWorkSection } from "./components/BrandWorkSection";
 import { ContactSection } from "./components/ContactSection";
 import { GallerySection } from "./components/GallerySection";
+import { GyroPigmentCursor } from "./components/GyroPigmentCursor";
 import { HeroSection } from "./components/HeroSection";
 import { Navbar } from "./components/Navbar";
 import { PlayBannerSection } from "./components/PlayBannerSection";
@@ -152,6 +153,8 @@ export function App() {
 
   return (
     <>
+      <GyroPigmentCursor disabled={playOpen || caps.prefersReducedMotion} />
+
       <a href="#main-content" className="skip-link">
         Skip to content
       </a>
