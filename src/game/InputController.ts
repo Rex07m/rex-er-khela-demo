@@ -1,4 +1,5 @@
 import type { GameSettings } from "./settingsStore";
+import type { ActiveMatchSlot } from "./weaponsData";
 
 export interface InputCallbacks {
   onJump: () => void;
@@ -6,7 +7,8 @@ export interface InputCallbacks {
   onReload: () => void;
   onUseMedkit: () => void;
   onSwapSlot: () => void;
-  onSelectSlot: (slot: "primary" | "secondary") => void;
+  onSelectSlot: (slot: ActiveMatchSlot) => void;
+  onWheelSwitch: (dir: 1 | -1) => void;
   onToggleCrouch: () => void;
   onTogglePause: () => void;
   onCursorLockChange: (locked: boolean) => void;
@@ -36,6 +38,8 @@ export class InputController {
   private aimTouchId: number | null = null;
   private lastAimTouchX = 0;
   private lastAimTouchY = 0;
+  private lastWheelSwitchMs = 0;
+  private rotatedLandscape = false;
 
   private rebinding = false;
   private settings: GameSettings;
@@ -51,11 +55,26 @@ export class InputController {
     window.addEventListener("keyup", this.onKeyUp);
     window.addEventListener("pointermove", this.onPointerMove);
     this.canvas.addEventListener("pointerdown", this.onPointerDown);
+    this.canvas.addEventListener("wheel", this.onWheel, { passive: false });
     window.addEventListener("pointerup", this.onPointerUp);
     window.addEventListener("pointercancel", this.onPointerUp);
     this.canvas.addEventListener("contextmenu", this.onContextMenu);
     document.addEventListener("pointerlockchange", this.onPointerLockChange);
   }
+
+  setRotatedLandscape(rotated: boolean): void {
+    this.rotatedLandscape = rotated;
+  }
+
+  private onWheel = (e: WheelEvent) => {
+    if (this.rebinding || !this.callbacks.isGameplayActive()) return;
+    if (Math.abs(e.deltaY) < 4) return;
+    e.preventDefault();
+    const now = performance.now();
+    if (now - this.lastWheelSwitchMs < 115) return;
+    this.lastWheelSwitchMs = now;
+    this.callbacks.onWheelSwitch(e.deltaY > 0 ? 1 : -1);
+  };
 
   updateSettings(settings: GameSettings): void {
     this.settings = settings;
@@ -136,6 +155,10 @@ export class InputController {
       this.callbacks.onSelectSlot("primary");
     } else if (code === kb.secondarySlot && !e.repeat) {
       this.callbacks.onSelectSlot("secondary");
+    } else if (code === kb.freeHandSlot && !e.repeat) {
+      this.callbacks.onSelectSlot("freehand");
+    } else if (code === kb.meleeSlot && !e.repeat) {
+      this.callbacks.onSelectSlot("melee");
     }
   };
 
@@ -148,10 +171,12 @@ export class InputController {
 
     if (e.pointerType === "touch") {
       if (this.aimTouchId === e.pointerId) {
-        const dx = e.clientX - this.lastAimTouchX;
-        const dy = e.clientY - this.lastAimTouchY;
+        const rawDx = e.clientX - this.lastAimTouchX;
+        const rawDy = e.clientY - this.lastAimTouchY;
         this.lastAimTouchX = e.clientX;
         this.lastAimTouchY = e.clientY;
+        const dx = this.rotatedLandscape ? rawDy : rawDx;
+        const dy = this.rotatedLandscape ? -rawDx : rawDy;
         if (Math.abs(dx) < 180 && Math.abs(dy) < 180) {
           this.lookDeltaX += dx * 1.55;
           this.lookDeltaY += dy * 1.3;
@@ -254,7 +279,9 @@ export class InputController {
     return this.mouseFiring || this.mobileFireLeft || this.mobileFireRight;
   }
 
-  addTouchLookDelta(dx: number, dy: number): void {
+  addTouchLookDelta(rawDx: number, rawDy: number): void {
+    const dx = this.rotatedLandscape ? rawDy : rawDx;
+    const dy = this.rotatedLandscape ? -rawDx : rawDy;
     if (Math.abs(dx) < 180 && Math.abs(dy) < 180) {
       this.lookDeltaX += dx * 1.55;
       this.lookDeltaY += dy * 1.3;
@@ -329,6 +356,7 @@ export class InputController {
     window.removeEventListener("keyup", this.onKeyUp);
     window.removeEventListener("pointermove", this.onPointerMove);
     this.canvas.removeEventListener("pointerdown", this.onPointerDown);
+    this.canvas.removeEventListener("wheel", this.onWheel);
     window.removeEventListener("pointerup", this.onPointerUp);
     window.removeEventListener("pointercancel", this.onPointerUp);
     this.canvas.removeEventListener("contextmenu", this.onContextMenu);

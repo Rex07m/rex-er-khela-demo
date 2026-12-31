@@ -14,6 +14,8 @@ export type KeyAction =
   | "swapWeapon"
   | "primarySlot"
   | "secondarySlot"
+  | "freeHandSlot"
+  | "meleeSlot"
   | "toggleCursor"
   | "pause";
 
@@ -47,6 +49,7 @@ export interface MobileHudConfig {
 export interface GameSettings {
   sensitivity: number; // 0.2 .. 2.5
   toggleScope: boolean; // true = Toggle RMB scope on/off, false = Hold RMB to scope
+  autoRotateLandscape: boolean; // true = Auto-rotate mobile launch to landscape Battle Royale view
   sfxVolume: number; // 0 .. 1
   musicVolume: number; // 0 .. 1
   sfxMuted: boolean;
@@ -62,6 +65,7 @@ export interface LobbyProfile {
   bestWave: number;
   selectedPrimary: WeaponId;
   selectedSecondary: WeaponId;
+  selectedMelee: WeaponId;
   ownedWeapons: WeaponId[];
   bonusAmmo: number; // Extra starting reserve ammo bought in Pre-Match Shop
   medkitsOwned: number; // Carryable medikits bought in Pre-Match Shop
@@ -131,9 +135,11 @@ export const KEY_ACTION_LABELS: Record<KeyAction, string> = {
   crouch: "Crouch Toggle",
   reload: "Reload Weapon",
   useMedkit: "Use Carry Medikit",
-  swapWeapon: "Swap Primary / Secondary",
-  primarySlot: "Equip Primary",
-  secondarySlot: "Equip Secondary",
+  swapWeapon: "Quick Swap Weapon",
+  primarySlot: "Equip Primary (1)",
+  secondarySlot: "Equip Sidearm (2)",
+  freeHandSlot: "Free Hand Fast Run (3)",
+  meleeSlot: "Equip Melee (4)",
   toggleCursor: "Hide / Show Cursor",
   pause: "Settings / Pause",
 };
@@ -152,6 +158,8 @@ export const DEFAULT_KEYBINDS: Keybinds = {
   swapWeapon: "KeyQ",
   primarySlot: "Digit1",
   secondarySlot: "Digit2",
+  freeHandSlot: "Digit3",
+  meleeSlot: "Digit4",
   toggleCursor: "KeyX",
   pause: "KeyP",
 };
@@ -159,6 +167,7 @@ export const DEFAULT_KEYBINDS: Keybinds = {
 export const DEFAULT_SETTINGS: GameSettings = {
   sensitivity: 1.0,
   toggleScope: true,
+  autoRotateLandscape: true,
   sfxVolume: 0.82,
   musicVolume: 0.42,
   sfxMuted: false,
@@ -174,6 +183,7 @@ export const DEFAULT_PROFILE: LobbyProfile = {
   bestWave: 1,
   selectedPrimary: "assault_m4",
   selectedSecondary: "pistol",
+  selectedMelee: "combat_knife",
   ownedWeapons: [...STARTER_OWNED_WEAPONS],
   bonusAmmo: 0,
   medkitsOwned: 1,
@@ -218,6 +228,10 @@ export function loadSettings(): GameSettings {
     return {
       sensitivity: typeof parsed.sensitivity === "number" ? clamp(parsed.sensitivity, 0.2, 2.5) : DEFAULT_SETTINGS.sensitivity,
       toggleScope: typeof parsed.toggleScope === "boolean" ? parsed.toggleScope : DEFAULT_SETTINGS.toggleScope,
+      autoRotateLandscape:
+        typeof parsed.autoRotateLandscape === "boolean"
+          ? parsed.autoRotateLandscape
+          : DEFAULT_SETTINGS.autoRotateLandscape,
       sfxVolume: typeof parsed.sfxVolume === "number" ? clamp(parsed.sfxVolume, 0, 1) : DEFAULT_SETTINGS.sfxVolume,
       musicVolume: typeof parsed.musicVolume === "number" ? clamp(parsed.musicVolume, 0, 1) : DEFAULT_SETTINGS.musicVolume,
       sfxMuted: Boolean(parsed.sfxMuted),
@@ -269,6 +283,15 @@ export function loadProfile(): LobbyProfile {
     const ownedWeapons = Array.from(ownedSet);
     const rawPrimary = parsed.selectedPrimary as WeaponId | undefined;
     const rawSecondary = parsed.selectedSecondary as WeaponId | undefined;
+    const rawMelee = parsed.selectedMelee as WeaponId | undefined;
+
+    // Migrate old saves where a melee weapon was stored in selectedSecondary
+    const migratedMelee =
+      rawMelee && WEAPON_BY_ID[rawMelee]?.slot === "melee" && ownedSet.has(rawMelee)
+        ? rawMelee
+        : rawSecondary && WEAPON_BY_ID[rawSecondary]?.slot === "melee" && ownedSet.has(rawSecondary)
+          ? rawSecondary
+          : DEFAULT_PROFILE.selectedMelee;
 
     return {
       cash:
@@ -286,6 +309,7 @@ export function loadProfile(): LobbyProfile {
         rawSecondary && WEAPON_BY_ID[rawSecondary]?.slot === "secondary" && ownedSet.has(rawSecondary)
           ? rawSecondary
           : DEFAULT_PROFILE.selectedSecondary,
+      selectedMelee: migratedMelee,
       ownedWeapons,
       bonusAmmo: typeof parsed.bonusAmmo === "number" ? clamp(Math.floor(parsed.bonusAmmo), 0, 450) : 0,
       medkitsOwned: typeof parsed.medkitsOwned === "number" ? clamp(Math.floor(parsed.medkitsOwned), 0, 5) : 1,

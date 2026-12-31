@@ -1,6 +1,7 @@
 import { assetUrl } from "../lib/assetUrl";
 
-export type WeaponSlot = "primary" | "secondary";
+export type WeaponSlot = "primary" | "secondary" | "melee";
+export type ActiveMatchSlot = "primary" | "secondary" | "freehand" | "melee";
 export type WeaponCategory = "primary" | "sidearm" | "melee";
 
 export type ScopeType = "none" | "reddot" | "4x" | "8x";
@@ -341,12 +342,12 @@ export const WEAPONS: readonly WeaponDef[] = [
     scale: 1.05,
   },
 
-  // ==================== MELEE WEAPONS (SECONDARY SLOT · INFINITE AMMO!) ====================
+  // ==================== MELEE WEAPONS (DEDICATED EXTRA SLOT 4 · INFINITE AMMO!) ====================
   {
     id: "combat_knife",
     name: "Tactical Knife",
     shortName: "Knife",
-    slot: "secondary",
+    slot: "melee",
     category: "melee",
     price: 0,
     keyHint: "9",
@@ -377,7 +378,7 @@ export const WEAPONS: readonly WeaponDef[] = [
     id: "frying_pan",
     name: "Iron Frying Pan",
     shortName: "Pan",
-    slot: "secondary",
+    slot: "melee",
     category: "melee",
     price: 200,
     keyHint: "0",
@@ -408,7 +409,7 @@ export const WEAPONS: readonly WeaponDef[] = [
     id: "fire_axe",
     name: "Breacher Fire Axe",
     shortName: "Fire Axe",
-    slot: "secondary",
+    slot: "melee",
     category: "melee",
     price: 320,
     keyHint: "-",
@@ -439,7 +440,7 @@ export const WEAPONS: readonly WeaponDef[] = [
     id: "claymore",
     name: "Shadow Katana",
     shortName: "Katana",
-    slot: "secondary",
+    slot: "melee",
     category: "melee",
     price: 450,
     keyHint: "=",
@@ -481,4 +482,4 @@ export const WEAPON_BY_ID: Record<WeaponId, WeaponDef> = WEAPONS.reduce(
 export const PRIMARY_WEAPONS = WEAPONS.filter((w) => w.slot === "primary");
 export const SECONDARY_WEAPONS = WEAPONS.filter((w) => w.slot === "secondary");
 export const SIDEARM_WEAPONS = WEAPONS.filter((w) => w.category === "sidearm");
-export const MELEE_WEAPONS = WEAPONS.filter((w) => w.category === "melee");
+export const MELEE_WEAPONS = WEAPONS.filter((w) => w.slot === "melee");

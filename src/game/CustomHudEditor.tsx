@@ -22,6 +22,7 @@ import {
 
 interface CustomHudEditorProps {
   hudConfig: MobileHudConfig;
+  rotatedLandscape?: boolean;
   onChange: (next: MobileHudConfig) => void;
   onClose: () => void;
 }
@@ -43,7 +44,7 @@ function clamp(n: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, n));
 }
 
-export function CustomHudEditor({ hudConfig, onChange, onClose }: CustomHudEditorProps) {
+export function CustomHudEditor({ hudConfig, rotatedLandscape = false, onChange, onClose }: CustomHudEditorProps) {
   const [selectedId, setSelectedId] = useState<MobileControlId>("rightFire");
   const [applyAllOpacity, setApplyAllOpacity] = useState(false);
 
@@ -85,7 +86,8 @@ export function CustomHudEditor({ hudConfig, onChange, onClose }: CustomHudEdito
 
   function handleReset() {
     const isLand =
-      typeof window !== "undefined" && window.innerWidth > window.innerHeight && window.innerHeight <= 540;
+      rotatedLandscape ||
+      (typeof window !== "undefined" && window.innerWidth > window.innerHeight && window.innerHeight <= 540);
     onChange(createDefaultMobileHud(isLand));
   }
 
@@ -93,8 +95,14 @@ export function CustomHudEditor({ hudConfig, onChange, onClose }: CustomHudEdito
     if (!dragRef.current || !stageRef.current) return;
     const rect = stageRef.current.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
-    const xPct = clamp(((clientX - rect.left) / rect.width) * 100, 7, 93);
-    const yPct = clamp(((clientY - rect.top) / rect.height) * 100, 18, 93);
+    const rawX = rotatedLandscape
+      ? ((clientY - rect.top) / rect.height) * 100
+      : ((clientX - rect.left) / rect.width) * 100;
+    const rawY = rotatedLandscape
+      ? (1 - (clientX - rect.left) / rect.width) * 100
+      : ((clientY - rect.top) / rect.height) * 100;
+    const xPct = clamp(rawX, 7, 93);
+    const yPct = clamp(rawY, 18, 93);
     updateButton(dragRef.current.id, {
       xPct: Math.round(xPct * 10) / 10,
       yPct: Math.round(yPct * 10) / 10,
@@ -169,8 +177,10 @@ export function CustomHudEditor({ hudConfig, onChange, onClose }: CustomHudEdito
       case "weapons":
         return (
           <div className="hud-edit-weapons-pill">
-            <span>1 M4A1</span>
-            <span>2 Deagle</span>
+            <span>1 Gun</span>
+            <span>2 Pistol</span>
+            <span>3 Run</span>
+            <span>4 Melee</span>
           </div>
         );
     }

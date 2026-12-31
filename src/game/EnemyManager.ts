@@ -10,7 +10,7 @@ export type EnemyArchetype = "npc_1" | "boss_level_1";
 
 export type NpcTacticalRole = "rifleman" | "rusher" | "breacher" | "marksman" | "captain";
 
-type NpcAiState = "engage" | "flank" | "take_cover" | "peek";
+type NpcAiState = "engage" | "flank" | "take_cover" | "peek" | "hunt_lkp";
 
 type BossAiState = "pursue" | "block" | "melee_combo" | "smash" | "leap_attack" | "jump";
 
@@ -25,7 +25,7 @@ export interface EnemyEntity extends ProjectileHitTarget {
   weaponId: WeaponId;
   displayName: string;
   isBoss: boolean;
-  isCaptain: boolean; // High-Value Target: eliminating Captain early triggers Less-Kills Precision Wave Clear!
+  isCaptain: boolean;
   hp: number;
   maxHp: number;
   speed: number;
@@ -38,14 +38,28 @@ export interface EnemyEntity extends ProjectileHitTarget {
   aiTimer: number;
   losTimer: number;
   hasLos: boolean;
-  burstLeft: number;
+  // Natural inertial movement & human-like combat cadence
+  velX: number;
+  velZ: number;
+  smoothSpeed: number;
+  magAmmo: number;
+  maxMagAmmo: number;
+  reloadTimer: number;
+  firingHoldTimer: number;
+  recentDamage: number;
   coverDirX: number;
   coverDirZ: number;
-  // Boss state machine fields
+  stuckTimer: number;
+  lastCheckX: number;
+  lastCheckZ: number;
+  // Empowered Multi-Phase Boss AI fields
+  bossPhase: 1 | 2;
+  bossEnragedTriggered: boolean;
   bossState: BossAiState;
   bossStateTimer: number;
   bossBlocking: boolean;
-  bossActionHitApplied: boolean;
+  bossComboStep: number;
+  bossVolleyCooldown: number;
   bossJumpVelY: number;
   bossLeapDirX: number;
   bossLeapDirZ: number;
@@ -68,6 +82,7 @@ export interface BossHudState {
   name: string;
   hp: number;
   maxHp: number;
+  phase: 1 | 2;
   blocking: boolean;
   actionLabel: string;
 }
@@ -93,7 +108,10 @@ const NPC_WEAPON_LOADOUTS: Record<
     preferredMin: number;
     preferredMax: number;
     cooldown: number;
-    burstSize: number;
+    magSize: number;
+    burstGap: number;
+    reloadSec: number;
+    leadSkill: number;
     damage: number;
     projSpeed: number;
     spread: number;
@@ -104,75 +122,90 @@ const NPC_WEAPON_LOADOUTS: Record<
   rifleman: {
     name: "Dust2 Rifleman",
     weapons: ["assault_ak", "assault_m4", "scar_l"],
-    hp: 105,
-    speed: 4.5,
+    hp: 112,
+    speed: 4.35,
     preferredMin: 9.5,
-    preferredMax: 18.5,
-    cooldown: 1.35,
-    burstSize: 3,
-    damage: 8,
-    projSpeed: 24,
-    spread: 0.055,
+    preferredMax: 19.5,
+    cooldown: 1.18,
+    magSize: 9,
+    burstGap: 0.22,
+    reloadSec: 1.65,
+    leadSkill: 0.58,
+    damage: 9,
+    projSpeed: 28,
+    spread: 0.048,
     pellets: 1,
     colorHex: 0xff6b35,
   },
   rusher: {
     name: "SMG Flanker",
     weapons: ["smg"],
-    hp: 95,
-    speed: 5.45,
-    preferredMin: 5.0,
-    preferredMax: 11.5,
-    cooldown: 0.95,
-    burstSize: 4,
-    damage: 6,
-    projSpeed: 25,
-    spread: 0.075,
+    hp: 102,
+    speed: 5.35,
+    preferredMin: 4.8,
+    preferredMax: 11.0,
+    cooldown: 0.85,
+    magSize: 12,
+    burstGap: 0.14,
+    reloadSec: 1.45,
+    leadSkill: 0.48,
+    damage: 7,
+    projSpeed: 28,
+    spread: 0.068,
     pellets: 1,
     colorHex: 0x2ce6ff,
   },
   breacher: {
     name: "Shotgun Breacher",
     weapons: ["shotgun"],
-    hp: 130,
-    speed: 5.15,
-    preferredMin: 3.8,
-    preferredMax: 8.5,
-    cooldown: 1.65,
-    burstSize: 1,
+    hp: 138,
+    speed: 4.95,
+    preferredMin: 3.6,
+    preferredMax: 8.4,
+    cooldown: 1.48,
+    magSize: 4,
+    burstGap: 0.55,
+    reloadSec: 1.8,
+    leadSkill: 0.45,
     damage: 6,
-    projSpeed: 24,
-    spread: 0.14,
+    projSpeed: 27,
+    spread: 0.13,
     pellets: 4,
     colorHex: 0xff3b5c,
   },
   marksman: {
     name: "AWM Marksman",
     weapons: ["sniper"],
-    hp: 92,
-    speed: 3.9,
+    hp: 96,
+    speed: 3.75,
     preferredMin: 18.0,
-    preferredMax: 34.0,
-    cooldown: 2.35,
-    burstSize: 1,
-    damage: 19,
-    projSpeed: 42,
-    spread: 0.018,
+    preferredMax: 35.0,
+    cooldown: 2.15,
+    magSize: 3,
+    burstGap: 0.9,
+    reloadSec: 1.95,
+    leadSkill: 0.78,
+    damage: 21,
+    projSpeed: 46,
+    spread: 0.015,
     pellets: 1,
     colorHex: 0x5ef2ff,
   },
   captain: {
     name: "SQUAD CAPTAIN (HVT)",
     weapons: ["scar_l", "assault_ak"],
-    hp: 155,
-    speed: 4.85,
+    hp: 168,
+    speed: 4.75,
     preferredMin: 10.5,
-    preferredMax: 19.0,
-    cooldown: 1.25,
-    burstSize: 3,
-    damage: 10,
-    projSpeed: 26,
-    spread: 0.04,
+    preferredMax: 19.5,
+    cooldown: 1.08,
+    magSize: 12,
+    burstGap: 0.2,
+    reloadSec: 1.55,
+    leadSkill: 0.68,
+    damage: 11,
+    projSpeed: 30,
+    spread: 0.036,
     pellets: 1,
     colorHex: 0xffd24d,
   },
@@ -189,11 +222,15 @@ export class EnemyManager {
   private readonly loader = new GLTFLoader();
   private nextId = 1;
 
+  // Shared Squad Radio Intelligence (Last Known Player Position + Alert Window)
+  private readonly squadLastKnownPos = new THREE.Vector3();
+  private squadAlertTimer = 0;
+
   private readonly hpBarBgGeo = new THREE.PlaneGeometry(1.18, 0.13);
   private readonly hpBarFillGeo = new THREE.PlaneGeometry(1.14, 0.09);
   private readonly hpBarBgMat = new THREE.MeshBasicMaterial({ color: 0x0a0912, transparent: true, opacity: 0.8 });
   private readonly captainRingGeo = new THREE.RingGeometry(0.75, 0.98, 24);
-  private readonly bossAuraGeo = new THREE.RingGeometry(1.75, 2.28, 32);
+  private readonly bossAuraGeo = new THREE.RingGeometry(1.85, 2.42, 32);
 
   // Pre-allocated scratch vectors (ZERO GC allocations inside AI loop!)
   private readonly tmpVec = new THREE.Vector3();
@@ -211,7 +248,6 @@ export class EnemyManager {
     const scopeCache = new Map<string, THREE.Object3D>();
 
     await Promise.all([
-      // 1) Load NPC 1 & New Animated Boss VORGULTH (NPC 2 removed!)
       ...(["npc_1", "boss_level_1"] as EnemyArchetype[]).map(async (type) => {
         const url =
           type === "npc_1" ? assetUrl("/models/enemies/npc_1.glb") : assetUrl("/models/enemies/boss_level_1.glb");
@@ -225,7 +261,6 @@ export class EnemyManager {
         });
         this.templates.set(type, { scene: gltf.scene, clips: gltf.animations });
       }),
-      // 2) Preload scopes for NPC variety weapons
       ...(Object.entries(SCOPE_URLS) as Array<[string, string]>).map(async ([k, u]) => {
         try {
           const g = await this.loader.loadAsync(u);
@@ -242,7 +277,6 @@ export class EnemyManager {
       }),
     ]);
 
-    // 3) Preload all 6 variety guns for NPC 1 with their real 3D scopes mounted!
     await Promise.all(
       NPC_GUN_IDS.map(async (wId) => {
         try {
@@ -272,13 +306,10 @@ export class EnemyManager {
     );
   }
 
-  /**
-   * 5-Wave Campaign Structure:
-   * - Waves 1..4: High-IQ Tactical NPC 1 Squads (variety guns + 1 Gold Squad Captain HVT for Less-Kills Coin Bonus!)
-   * - Wave 5 (FINAL WAVE): HUGE Animated VORGULTH Boss + 2 Elite Escorts!
-   * - Wave 6+ (Endless): Escalating elite squads & boss rematches!
-   */
   spawnWave(waveNumber: number, playerPos: THREE.Vector3, arena: ArenaEnvironment): WaveSpawnInfo {
+    this.squadLastKnownPos.copy(playerPos);
+    this.squadAlertTimer = 8.0;
+
     let label = `WAVE ${waveNumber} / 5`;
     let isBossWave = false;
     let hasCaptain = false;
@@ -331,7 +362,7 @@ export class EnemyManager {
       label =
         waveNumber === 5
           ? "FINAL WAVE 5 / 5 · VORGULTH THE PLAGUEBELLY"
-          : `WAVE ${waveNumber} · VORGULTH REMATCH`;
+          : `WAVE ${waveNumber} · VORGULTH OVERLORD`;
       isBossWave = true;
       specs.push(
         { type: "boss_level_1", role: "captain" },
@@ -349,7 +380,7 @@ export class EnemyManager {
       }
     }
 
-    const hpScale = 1 + Math.max(0, waveNumber - 1) * 0.1;
+    const hpScale = 1 + Math.max(0, waveNumber - 1) * 0.12;
 
     specs.forEach((spec, idx) => {
       const sp = arena.getRandomSpawnPoint(
@@ -367,6 +398,14 @@ export class EnemyManager {
       totalEnemies: specs.length,
       hasCaptain,
     };
+  }
+
+  private spawnBossReinforcements(playerPos: THREE.Vector3, arena: ArenaEnvironment): void {
+    const roles: NpcTacticalRole[] = ["rusher", "rifleman"];
+    roles.forEach((role, idx) => {
+      const sp = arena.getRandomSpawnPoint(playerPos, 15, 36, 17 + idx * 7);
+      this.spawnOne("npc_1", role, sp.x, sp.y, sp.z, 1.2, idx, 2);
+    });
   }
 
   private spawnOne(
@@ -404,7 +443,7 @@ export class EnemyManager {
                 m.roughness = Math.min(m.roughness, 0.72);
                 m.metalness = Math.min(m.metalness, 0.28);
                 m.emissive.setHex(0x281814);
-                m.emissiveIntensity = 0.32;
+                m.emissiveIntensity = 0.34;
               }
               materials.push(m);
             }
@@ -416,7 +455,7 @@ export class EnemyManager {
               obj.material.roughness = Math.min(obj.material.roughness, 0.72);
               obj.material.metalness = Math.min(obj.material.metalness, 0.28);
               obj.material.emissive.setHex(0x281814);
-              obj.material.emissiveIntensity = 0.32;
+              obj.material.emissiveIntensity = 0.34;
             }
             materials.push(obj.material);
           }
@@ -454,17 +493,17 @@ export class EnemyManager {
     }
 
     const height = isBoss ? 4.46 : 2.12;
-    const radius = isBoss ? 1.65 : 0.7;
+    const radius = isBoss ? 1.7 : 0.7;
 
     const hpBarBg = new THREE.Mesh(this.hpBarBgGeo, this.hpBarBgMat);
     hpBarBg.position.set(0, height + (isBoss ? 0.52 : 0.34), 0);
-    if (isBoss) hpBarBg.scale.set(2.1, 1.45, 1);
+    if (isBoss) hpBarBg.scale.set(2.2, 1.5, 1);
     root.add(hpBarBg);
 
     const barColor = isBoss ? 0xff2a42 : role === "captain" ? 0xffd24d : roleCfg.colorHex;
     const hpBarFill = new THREE.Mesh(this.hpBarFillGeo, new THREE.MeshBasicMaterial({ color: barColor }));
     hpBarFill.position.set(0, height + (isBoss ? 0.52 : 0.34), 0.015);
-    if (isBoss) hpBarFill.scale.set(2.1, 1.45, 1);
+    if (isBoss) hpBarFill.scale.set(2.2, 1.5, 1);
     root.add(hpBarFill);
 
     let auraRing: THREE.Mesh | undefined;
@@ -472,17 +511,16 @@ export class EnemyManager {
       auraRing = new THREE.Mesh(
         this.bossAuraGeo,
         new THREE.MeshBasicMaterial({
-          color: 0x7aff3b, // Plaguebelly toxic green-crimson aura!
+          color: 0x7aff3b,
           side: THREE.DoubleSide,
           transparent: true,
-          opacity: 0.76,
+          opacity: 0.8,
         }),
       );
       auraRing.rotation.x = -Math.PI / 2;
       auraRing.position.y = 0.06;
       root.add(auraRing);
     } else if (role === "captain") {
-      // Gold HVT ground beacon so players can spot & assassinate the Captain for the Less-Kills Coin Bonus!
       auraRing = new THREE.Mesh(
         this.captainRingGeo,
         new THREE.MeshBasicMaterial({
@@ -503,8 +541,9 @@ export class EnemyManager {
       actions.set(clip.name.toLowerCase(), mixer.clipAction(clip));
     }
 
-    const maxHp = isBoss ? Math.round(1450 * (hpScale * 0.85)) : Math.round(roleCfg.hp * hpScale);
-    const flankSpan = Math.PI * 0.85;
+    // Much more powerful Boss HP (~2,750 base on Wave 5, scaling in Endless!)
+    const maxHp = isBoss ? Math.round(2400 * (hpScale * 0.85)) : Math.round(roleCfg.hp * hpScale);
+    const flankSpan = Math.PI * 1.15;
     const flankAngle =
       squadCount > 1 ? -flankSpan * 0.5 + (flankSpan * squadIndex) / (squadCount - 1) : 0;
 
@@ -513,7 +552,7 @@ export class EnemyManager {
       type,
       role,
       weaponId,
-      displayName: isBoss ? "VORGULTH · PLAGUEBELLY DEVOURER" : `${roleCfg.name} (${WEAPON_BY_ID[weaponId].shortName})`,
+      displayName: isBoss ? "VORGULTH · PLAGUEBELLY OVERLORD" : `${roleCfg.name} (${WEAPON_BY_ID[weaponId].shortName})`,
       isBoss,
       isCaptain: !isBoss && role === "captain",
       pos: new THREE.Vector3(x, y, z),
@@ -522,23 +561,36 @@ export class EnemyManager {
       alive: true,
       hp: maxHp,
       maxHp,
-      speed: isBoss ? 4.4 : roleCfg.speed,
-      scoreValue: isBoss ? 2000 : role === "captain" ? 300 : 140,
-      attackCooldown: isBoss ? 2.1 : roleCfg.cooldown,
-      attackTimer: 0.7 + Math.random() * 0.65,
+      speed: isBoss ? 5.25 : roleCfg.speed,
+      scoreValue: isBoss ? 3500 : role === "captain" ? 320 : 150,
+      attackCooldown: isBoss ? 1.55 : roleCfg.cooldown,
+      attackTimer: 0.55 + Math.random() * 0.55,
       strafeDir: squadIndex % 2 === 0 ? 1 : -1,
       flankAngle,
       aiState: "engage",
       aiTimer: 1.8 + Math.random() * 1.4,
-      losTimer: (squadIndex * 0.04) % 0.18, // staggered 6Hz LOS checks!
+      losTimer: (squadIndex * 0.03) % 0.14,
       hasLos: false,
-      burstLeft: roleCfg.burstSize,
+      velX: 0,
+      velZ: 0,
+      smoothSpeed: 0,
+      magAmmo: roleCfg.magSize,
+      maxMagAmmo: roleCfg.magSize,
+      reloadTimer: 0,
+      firingHoldTimer: 0,
+      recentDamage: 0,
       coverDirX: 0,
       coverDirZ: 0,
+      stuckTimer: 0,
+      lastCheckX: x,
+      lastCheckZ: z,
+      bossPhase: 1,
+      bossEnragedTriggered: false,
       bossState: "pursue",
-      bossStateTimer: 2.2,
+      bossStateTimer: 1.65,
       bossBlocking: false,
-      bossActionHitApplied: false,
+      bossComboStep: 0,
+      bossVolleyCooldown: 2.8,
       bossJumpVelY: 0,
       bossLeapDirX: 0,
       bossLeapDirZ: 0,
@@ -556,37 +608,38 @@ export class EnemyManager {
       gunMuzzle,
     };
 
-    this.playEnemyAnim(entity, isBoss ? "boss_run" : "run", true);
+    this.playEnemyAnim(entity, isBoss ? "boss_run" : "idle", true);
     this.group.add(root);
     this.enemies.push(entity);
   }
 
-  private playEnemyAnim(e: EnemyEntity, state: string, force = false, timeScale = 1.0): void {
-    if (!force && e.animState === state) return;
+  private playEnemyAnim(e: EnemyEntity, state: string, force = false, timeScale = 1.0, fade = 0.18): void {
     const next =
       e.actions.get(state) ??
       e.actions.get(e.isBoss ? "boss_block_idle" : "idle") ??
       e.actions.values().next().value;
-    const prev = e.actions.get(e.animState);
     if (!next) return;
 
+    if (!force && e.animState === state) {
+      next.setEffectiveTimeScale(timeScale);
+      return;
+    }
+
+    const prev = e.actions.get(e.animState);
     next.enabled = true;
+    next.setEffectiveWeight(1.0);
     next.setEffectiveTimeScale(timeScale);
     next.reset();
 
     const isDeath = state === "death" || state === "boss_death";
     const isOneShot =
       isDeath ||
-      state === "attack" ||
       state === "boss_smashed" ||
       state === "boss_jump" ||
       state === "boss_melee_combo" ||
       state === "boss_run_jump_attack";
 
-    if (isDeath) {
-      next.setLoop(THREE.LoopOnce, 1);
-      next.clampWhenFinished = true;
-    } else if (isOneShot) {
+    if (isDeath || isOneShot) {
       next.setLoop(THREE.LoopOnce, 1);
       next.clampWhenFinished = true;
     } else {
@@ -595,13 +648,12 @@ export class EnemyManager {
     }
 
     if (prev && prev !== next) {
-      next.crossFadeFrom(prev, 0.14, false);
+      next.crossFadeFrom(prev, Math.max(0.08, fade), false);
     }
     next.play();
     e.animState = state;
   }
 
-  /** Retreat remaining grunts immediately when player assassinates the Squad Captain (Less-Kills Coin Bonus)! */
   retreatRemainingSquad(): number {
     let spared = 0;
     for (const e of this.enemies) {
@@ -611,7 +663,7 @@ export class EnemyManager {
       e.hpBarBg.visible = false;
       e.hpBarFill.visible = false;
       if (e.auraRing) e.auraRing.visible = false;
-      this.playEnemyAnim(e, "run", true, 1.4);
+      this.playEnemyAnim(e, "run", true, 1.25, 0.12);
       spared += 1;
     }
     return spared;
@@ -638,26 +690,28 @@ export class EnemyManager {
       }
       if (!hit) continue;
 
-      // VORGULTH Iron Block stance reduces frontal damage by 45%!
+      // Empowered Boss Iron Guard reduces frontal damage by 60%!
       if (e.isBoss && e.bossBlocking) {
-        dmg = Math.max(4, Math.round(dmg * 0.55));
+        dmg = Math.max(4, Math.round(dmg * 0.4));
         onBossBlocked?.();
       }
 
       e.hp = Math.max(0, e.hp - dmg);
       e.hitFlashTimer = 0.13;
 
-      // High-IQ NPC reaction: immediately juke strafe direction & duck for cover if hurt heavily!
+      // Human-level reaction under fire: track damage burst, juke strafe, and seek real cover when hurt!
       if (!e.isBoss && e.hp > 0) {
-        e.strafeDir = -e.strafeDir;
-        if (e.hp < e.maxHp * 0.55 && e.aiState !== "take_cover" && Math.random() < 0.55) {
+        e.recentDamage += dmg;
+        if (Math.random() < 0.65) e.strafeDir = -e.strafeDir;
+        if (e.recentDamage >= 34 && e.aiState !== "take_cover") {
           e.aiState = "take_cover";
-          e.aiTimer = 1.25;
+          e.aiTimer = 1.45;
+          e.recentDamage = 0;
         }
       }
 
       const frac = Math.max(0.001, e.hp / e.maxHp);
-      const baseScaleX = e.isBoss ? 2.1 : 1.0;
+      const baseScaleX = e.isBoss ? 2.2 : 1.0;
       e.hpBarFill.scale.x = frac * baseScaleX;
       e.hpBarFill.position.x = -(1 - frac) * 0.57 * baseScaleX;
 
@@ -668,7 +722,7 @@ export class EnemyManager {
         e.hpBarBg.visible = false;
         e.hpBarFill.visible = false;
         if (e.auraRing) e.auraRing.visible = false;
-        this.playEnemyAnim(e, e.isBoss ? "boss_death" : "death", true, e.isBoss ? 1.15 : 1.0);
+        this.playEnemyAnim(e, e.isBoss ? "boss_death" : "death", true, e.isBoss ? 1.15 : 1.0, 0.1);
         onKill(e);
       }
     }
@@ -685,21 +739,23 @@ export class EnemyManager {
   getBossHudState(): BossHudState {
     const boss = this.enemies.find((e) => e.isBoss && e.alive);
     if (!boss) {
-      return { active: false, name: "", hp: 0, maxHp: 1, blocking: false, actionLabel: "" };
+      return { active: false, name: "", hp: 0, maxHp: 1, phase: 1, blocking: false, actionLabel: "" };
     }
+    const phasePrefix = boss.bossPhase === 2 ? "PHASE II RAGE · " : "";
     const labelMap: Record<BossAiState, string> = {
-      pursue: "CHARGING",
-      block: "IRON GUARD (ARMORED)",
-      melee_combo: "CLEAVER COMBO!",
-      smash: "GROUND SMASH! (JUMP / DODGE)",
-      leap_attack: "LEAP SLAM!",
-      jump: "AIRBORNE LEAP",
+      pursue: `${phasePrefix}CHARGING`,
+      block: `${phasePrefix}IRON GUARD (-60% DMG)`,
+      melee_combo: `${phasePrefix}TWIN CLEAVER COMBO!`,
+      smash: `${phasePrefix}PLAGUE SMASH + ORBS!`,
+      leap_attack: `${phasePrefix}CRATER LEAP SLAM!`,
+      jump: `${phasePrefix}AIRBORNE LEAP`,
     };
     return {
       active: true,
       name: boss.displayName,
       hp: boss.hp,
       maxHp: boss.maxHp,
+      phase: boss.bossPhase,
       blocking: boss.bossBlocking,
       actionLabel: labelMap[boss.bossState],
     };
@@ -709,13 +765,20 @@ export class EnemyManager {
     dt: number,
     elapsed: number,
     playerPos: THREE.Vector3,
+    playerVelX: number,
+    playerVelZ: number,
     cameraPos: THREE.Vector3,
     arena: ArenaEnvironment,
     combatPool: CombatPool,
     onPlayerMeleeHit: (damage: number, hitPos: THREE.Vector3, isBoss: boolean) => void,
     onEnemyShoot?: (isBoss: boolean) => void,
     onBossShockwave?: (origin: THREE.Vector3, radius: number, damage: number) => void,
+    onBossEnrage?: () => void,
   ): void {
+    if (this.squadAlertTimer > 0) {
+      this.squadAlertTimer = Math.max(0, this.squadAlertTimer - dt);
+    }
+
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
       e.mixer.update(dt);
@@ -726,10 +789,10 @@ export class EnemyManager {
         for (const m of e.materials) {
           if (e.hitFlashTimer > 0) {
             m.emissive.setHex(flashColor);
-            m.emissiveIntensity = 0.68;
+            m.emissiveIntensity = 0.7;
           } else if (e.isBoss) {
-            m.emissive.setHex(0x281814);
-            m.emissiveIntensity = 0.32;
+            m.emissive.setHex(e.bossPhase === 2 ? 0x5c1410 : 0x281814);
+            m.emissiveIntensity = e.bossPhase === 2 ? 0.52 : 0.34;
           } else {
             m.emissive.setHex(0x000000);
             m.emissiveIntensity = 0;
@@ -752,8 +815,9 @@ export class EnemyManager {
       e.hpBarFill.lookAt(cameraPos);
 
       if (e.auraRing) {
-        e.auraRing.rotation.z = elapsed * (e.isBoss ? 1.5 : 2.1);
-        e.auraRing.scale.setScalar(1 + Math.sin(elapsed * 4.5) * 0.08);
+        const pulseRate = e.isBoss ? (e.bossPhase === 2 ? 2.8 : 1.5) : 2.1;
+        e.auraRing.rotation.z = elapsed * pulseRate;
+        e.auraRing.scale.setScalar(1 + Math.sin(elapsed * (e.bossPhase === 2 ? 7.0 : 4.5)) * 0.09);
       }
 
       const toPlayerX = playerPos.x - e.pos.x;
@@ -763,48 +827,54 @@ export class EnemyManager {
       const nz = dist > 1e-4 ? toPlayerZ / dist : 1;
 
       if (e.isBoss) {
-        this.updateBossAi(
+        this.updateEmpoweredBossAi(
           e,
           dt,
           dist,
           nx,
           nz,
           playerPos,
+          playerVelX,
+          playerVelZ,
           arena,
           combatPool,
           onPlayerMeleeHit,
+          onEnemyShoot,
           onBossShockwave,
+          onBossEnrage,
         );
       } else {
-        this.updateHighIqNpcAi(
+        this.updateHumanIqNpcAi(
           e,
           dt,
           dist,
           nx,
           nz,
           playerPos,
+          playerVelX,
+          playerVelZ,
           arena,
           combatPool,
           onEnemyShoot,
         );
       }
 
-      // Soft separation between living enemies so squads spread organically!
+      // Soft squad spacing so enemies spread out into authentic fireteams
       for (const other of this.enemies) {
         if (other === e || !other.alive) continue;
         const sx = e.pos.x - other.pos.x;
         const sz = e.pos.z - other.pos.z;
-        const minSep = e.radius + other.radius + 0.45;
+        const minSep = e.radius + other.radius + 0.65;
         const dSq = sx * sx + sz * sz;
         if (dSq > 1e-5 && dSq < minSep * minSep) {
           const d = Math.sqrt(dSq);
-          const push = (minSep - d) * 0.45;
+          const push = (minSep - d) * 0.42;
           e.pos.x += (sx / d) * push;
           e.pos.z += (sz / d) * push;
         }
       }
 
-      // Resolve horizontal wall collision & ground elevation (allowing Boss jump height!)
+      // Resolve wall collision & Dust2 elevation
       arena.resolveHorizontalMovement(e.pos, e.radius);
       const groundY = arena.getGroundHeight(e.pos.x, e.pos.z, e.pos.y);
       if (e.isBoss && e.bossJumpVelY !== 0) {
@@ -822,123 +892,234 @@ export class EnemyManager {
   }
 
   /**
-   * HIGH-INTELLIGENCE TACTICAL NPC 1 AI:
-   * - Staggered Line-of-Sight wall raycast (~6Hz) so NPCs NEVER shoot blindly into walls!
-   * - Corner-probing obstacle avoidance when chasing around Dust2 doorways & crates.
-   * - Role-specific range management (AWM Marksmen hold distance, Breachers flank close, Riflemen strafe & peek).
-   * - Tactical Cover & Reload states when burst clip empties or taking heavy fire!
+   * HUMAN-LEVEL TACTICAL NPC 1 AI + NATURAL VELOCITY-SYNCED ANIMATIONS:
+   * - Shared Squad Radio broadcasts REX's Last Known Position so teammates coordinate pincer flanks around Dust2 doors.
+   * - Geometric cover probing finds actual occluded Dust2 cover spots to reload magazines or recover under fire.
+   * - Velocity inertia + speed-calibrated `run` / `idle` / `attack` transitions eliminate robotic ice-skating & snapping.
+   * - Predictive velocity target leading punishes straight-line sprints while rewarding jukes & Dodge Rolls (F).
    */
-  private updateHighIqNpcAi(
+  private updateHumanIqNpcAi(
     e: EnemyEntity,
     dt: number,
     dist: number,
     nx: number,
     nz: number,
     playerPos: THREE.Vector3,
+    playerVelX: number,
+    playerVelZ: number,
     arena: ArenaEnvironment,
     combatPool: CombatPool,
     onEnemyShoot?: (isBoss: boolean) => void,
   ): void {
     const cfg = NPC_WEAPON_LOADOUTS[e.role];
+    e.recentDamage = Math.max(0, e.recentDamage - dt * 12);
+    if (e.firingHoldTimer > 0) e.firingHoldTimer = Math.max(0, e.firingHoldTimer - dt);
 
-    // Smooth yaw turn toward player
-    const desiredYaw = Math.atan2(nx, nz);
-    let dyaw = desiredYaw - e.yaw;
-    while (dyaw > Math.PI) dyaw -= Math.PI * 2;
-    while (dyaw < -Math.PI) dyaw += Math.PI * 2;
-    e.yaw += dyaw * Math.min(1, dt * 11);
-    e.root.rotation.y = e.yaw;
-
-    // Staggered Line-Of-Sight check (~6Hz) — blazingly cheap on mobile & PC!
+    // 1. Staggered Line-of-Sight check (~7Hz) + Squad Radio Callout!
     e.losTimer -= dt;
     if (e.losTimer <= 0) {
-      e.losTimer = 0.16 + Math.random() * 0.04;
+      e.losTimer = 0.14 + Math.random() * 0.04;
       this.tmpEyeA.set(e.pos.x, e.pos.y + 1.68, e.pos.z);
       this.tmpEyeB.set(playerPos.x, playerPos.y + 1.5, playerPos.z);
-      e.hasLos = dist < 44 && arena.hasLineOfSight(this.tmpEyeA, this.tmpEyeB);
+      e.hasLos = dist < 48 && arena.hasLineOfSight(this.tmpEyeA, this.tmpEyeB);
+      if (e.hasLos) {
+        // Relay visual contact to entire fireteam!
+        this.squadLastKnownPos.copy(playerPos);
+        this.squadAlertTimer = 9.0;
+      }
     }
 
+    // 2. Magazine reload state
+    if (e.reloadTimer > 0) {
+      e.reloadTimer -= dt;
+      if (e.reloadTimer <= 0) {
+        e.magAmmo = e.maxMagAmmo;
+        e.aiState = "peek";
+        e.aiTimer = 1.65;
+      }
+    }
+
+    // 3. Periodic stuck detector (smoothly unsticks around Dust2 crate corners!)
+    e.stuckTimer += dt;
+    if (e.stuckTimer >= 0.45) {
+      const moved = Math.hypot(e.pos.x - e.lastCheckX, e.pos.z - e.lastCheckZ);
+      e.lastCheckX = e.pos.x;
+      e.lastCheckZ = e.pos.z;
+      e.stuckTimer = 0;
+      if (moved < 0.28 && e.smoothSpeed > 1.1) {
+        e.strafeDir = -e.strafeDir;
+        e.flankAngle = -e.flankAngle;
+      }
+    }
+
+    // 4. Tactical State Transitions
     e.aiTimer -= dt;
     if (e.aiTimer <= 0) {
-      if (e.aiState === "take_cover") {
-        // Reloaded behind cover -> peek aggressively!
-        e.burstLeft = cfg.burstSize;
-        e.aiState = "peek";
-        e.aiTimer = 1.6 + Math.random() * 0.8;
+      if (e.reloadTimer > 0) {
+        e.aiState = "take_cover";
+        e.aiTimer = 0.6;
       } else if (!e.hasLos) {
-        e.aiState = "flank";
-        e.aiTimer = 1.4 + Math.random() * 1.0;
-        e.strafeDir = Math.random() > 0.5 ? 1 : -1;
+        e.aiState = this.squadAlertTimer > 0 ? "hunt_lkp" : "flank";
+        e.aiTimer = 1.3 + Math.random() * 0.9;
+      } else if (e.aiState === "take_cover") {
+        // Shoulder-peek back out of cover!
+        e.aiState = "peek";
+        e.aiTimer = 1.5 + Math.random() * 0.8;
       } else {
-        e.aiState = Math.random() < 0.35 ? "flank" : "engage";
-        e.aiTimer = 1.8 + Math.random() * 1.4;
+        const r = Math.random();
+        e.aiState = r < 0.34 ? "flank" : r < 0.52 ? "peek" : "engage";
+        e.aiTimer = 1.6 + Math.random() * 1.4;
         if (Math.random() < 0.5) e.strafeDir = -e.strafeDir;
       }
     }
 
-    // Compute smart movement vector with wall-corner probing when LOS is blocked
-    let moveX = 0;
-    let moveZ = 0;
+    // 5. Compute desired human movement vector
+    let desiredX = 0;
+    let desiredZ = 0;
+    let desiredSpeedMult = 0.88;
     const strafeX = -nz * e.strafeDir;
     const strafeZ = nx * e.strafeDir;
 
-    if (!e.hasLos) {
-      // Probe straight, +45 deg, -45 deg, +90 deg, -90 deg to navigate cleanly around Dust2 corners!
-      const baseAngle = Math.atan2(nx, nz);
-      const offsets = [0, 0.72 * e.strafeDir, -0.72 * e.strafeDir, 1.35 * e.strafeDir, -1.35 * e.strafeDir];
+    if (e.aiState === "take_cover" || e.reloadTimer > 0) {
+      // Probe left/right lateral cover spots where Dust2 walls actually break LOS to REX!
+      if (!e.hasLos) {
+        // Already safely behind cover -> slow crouch/hold while reloading!
+        desiredX = 0;
+        desiredZ = 0;
+        desiredSpeedMult = 0;
+      } else {
+        let foundCover = false;
+        const baseA = Math.atan2(nx, nz);
+        const coverOffsets = [
+          1.45 * e.strafeDir,
+          -1.45 * e.strafeDir,
+          2.15 * e.strafeDir,
+          -2.15 * e.strafeDir,
+          Math.PI,
+        ];
+        this.tmpEyeB.set(playerPos.x, playerPos.y + 1.5, playerPos.z);
+        for (const off of coverOffsets) {
+          const a = baseA + off;
+          this.tmpProbe.set(e.pos.x + Math.sin(a) * 3.8, e.pos.y + 1.55, e.pos.z + Math.cos(a) * 3.8);
+          this.tmpEyeA.set(e.pos.x, e.pos.y + 1.2, e.pos.z);
+          if (arena.hasLineOfSight(this.tmpEyeA, this.tmpProbe) && !arena.hasLineOfSight(this.tmpProbe, this.tmpEyeB)) {
+            desiredX = Math.sin(a);
+            desiredZ = Math.cos(a);
+            foundCover = true;
+            break;
+          }
+        }
+        if (!foundCover) {
+          desiredX = -nx * 0.55 + strafeX * 0.82;
+          desiredZ = -nz * 0.55 + strafeZ * 0.82;
+        }
+        desiredSpeedMult = 1.08;
+      }
+    } else if (!e.hasLos) {
+      // Hunt toward shared squad Last Known Position using 9-ray obstacle-aware corridor probing!
+      const tgtX = this.squadAlertTimer > 0 ? this.squadLastKnownPos.x : playerPos.x;
+      const tgtZ = this.squadAlertTimer > 0 ? this.squadLastKnownPos.z : playerPos.z;
+      const toTgtX = tgtX - e.pos.x;
+      const toTgtZ = tgtZ - e.pos.z;
+      const baseAngle = Math.atan2(toTgtX, toTgtZ) + e.flankAngle * 0.28;
+      const offsets = [
+        0,
+        0.55 * e.strafeDir,
+        -0.55 * e.strafeDir,
+        1.1 * e.strafeDir,
+        -1.1 * e.strafeDir,
+        1.65 * e.strafeDir,
+        -1.65 * e.strafeDir,
+      ];
       let chosenAngle = baseAngle + 0.6 * e.strafeDir;
       this.tmpEyeA.set(e.pos.x, e.pos.y + 1.15, e.pos.z);
       for (const off of offsets) {
         const a = baseAngle + off;
-        this.tmpProbe.set(e.pos.x + Math.sin(a) * 3.4, e.pos.y + 1.15, e.pos.z + Math.cos(a) * 3.4);
+        this.tmpProbe.set(e.pos.x + Math.sin(a) * 3.8, e.pos.y + 1.15, e.pos.z + Math.cos(a) * 3.8);
         if (arena.hasLineOfSight(this.tmpEyeA, this.tmpProbe)) {
           chosenAngle = a;
           break;
         }
       }
-      moveX = Math.sin(chosenAngle);
-      moveZ = Math.cos(chosenAngle);
-    } else if (e.aiState === "take_cover") {
-      // Tactical retreat & lateral strafe while reloading clip
-      moveX = -nx * 0.45 + strafeX * 0.85;
-      moveZ = -nz * 0.45 + strafeZ * 0.85;
+      desiredX = Math.sin(chosenAngle);
+      desiredZ = Math.cos(chosenAngle);
+      desiredSpeedMult = 1.02;
     } else if (dist > cfg.preferredMax) {
-      // Advance along squad's unique flanking arc so NPCs surround the player instead of forming a line!
-      const cosF = Math.cos(e.flankAngle * 0.55);
-      const sinF = Math.sin(e.flankAngle * 0.55);
-      moveX = nx * cosF - nz * sinF;
-      moveZ = nx * sinF + nz * cosF;
+      // Coordinated pincer advance along unique squad arc
+      const cosF = Math.cos(e.flankAngle * 0.5);
+      const sinF = Math.sin(e.flankAngle * 0.5);
+      desiredX = nx * cosF - nz * sinF;
+      desiredZ = nx * sinF + nz * cosF;
+      desiredSpeedMult = 0.98;
     } else if (dist < cfg.preferredMin) {
-      // Marksmen & riflemen backpedal tactically while strafing
-      moveX = -nx * 0.72 + strafeX * 0.68;
-      moveZ = -nz * 0.72 + strafeZ * 0.68;
+      // Tactical backpedal + strafe to keep optimal weapon range
+      desiredX = -nx * 0.72 + strafeX * 0.68;
+      desiredZ = -nz * 0.72 + strafeZ * 0.68;
+      desiredSpeedMult = 0.76;
+    } else if (e.aiState === "peek") {
+      // Marksmen & riflemen plant feet briefly for crisp aimed shots!
+      if (e.role === "marksman" || e.firingHoldTimer > 0.15) {
+        desiredX = strafeX * 0.25;
+        desiredZ = strafeZ * 0.25;
+        desiredSpeedMult = 0.35;
+      } else {
+        desiredX = strafeX * 0.75;
+        desiredZ = strafeZ * 0.75;
+        desiredSpeedMult = 0.68;
+      }
     } else {
-      // Optimal tactical combat zone: crisp lateral strafe!
-      moveX = strafeX * 0.82;
-      moveZ = strafeZ * 0.82;
+      // Active tactical strafing fire
+      desiredX = strafeX * 0.85 + (e.aiState === "flank" ? nx * 0.32 : 0);
+      desiredZ = strafeZ * 0.85 + (e.aiState === "flank" ? nz * 0.32 : 0);
+      desiredSpeedMult = e.aiState === "flank" ? 0.92 : 0.72;
     }
 
-    const mLen = Math.hypot(moveX, moveZ);
-    if (mLen > 0.05) {
-      const spdMult = e.aiState === "take_cover" ? 1.1 : e.aiState === "flank" ? 1.05 : 0.88;
-      e.pos.x += (moveX / mLen) * e.speed * spdMult * dt;
-      e.pos.z += (moveZ / mLen) * e.speed * spdMult * dt;
-    }
+    // 6. Smooth Inertial Velocity (natural human acceleration, cornering & braking!)
+    const dLen = Math.hypot(desiredX, desiredZ);
+    const targetVx = dLen > 0.05 ? (desiredX / dLen) * e.speed * desiredSpeedMult : 0;
+    const targetVz = dLen > 0.05 ? (desiredZ / dLen) * e.speed * desiredSpeedMult : 0;
+    const accel = dLen > 0.05 ? 7.2 : 9.6;
+    const velAlpha = 1 - Math.exp(-dt * accel);
+    e.velX += (targetVx - e.velX) * velAlpha;
+    e.velZ += (targetVz - e.velZ) * velAlpha;
+    e.pos.x += e.velX * dt;
+    e.pos.z += e.velZ * dt;
+    e.smoothSpeed = Math.hypot(e.velX, e.velZ);
 
-    // Tactical firing (ONLY when NPC has real Line-Of-Sight and isn't reloading in cover!)
+    // 7. Natural Head/Body Facing (face player when engaging/peeking; face travel direction when sprinting around cover!)
+    const faceTargetYaw =
+      e.hasLos || e.smoothSpeed < 0.75
+        ? Math.atan2(nx, nz)
+        : Math.atan2(e.velX, e.velZ);
+    let dyaw = faceTargetYaw - e.yaw;
+    while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+    while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+    e.yaw += dyaw * (1 - Math.exp(-dt * 9.5));
+    e.root.rotation.y = e.yaw;
+
+    // 8. Human-Like Controlled Burst Firing with Predictive Target Leading!
     e.attackTimer -= dt;
-    if (e.hasLos && e.aiState !== "take_cover" && e.attackTimer <= 0 && dist < 42) {
-      if (e.burstLeft <= 0) {
-        // Empty tactical burst -> duck for cover & reload!
+    const facingPlayerDot = Math.sin(e.yaw) * nx + Math.cos(e.yaw) * nz;
+    if (
+      e.hasLos &&
+      e.reloadTimer <= 0 &&
+      e.aiState !== "take_cover" &&
+      e.attackTimer <= 0 &&
+      dist < 46 &&
+      facingPlayerDot > 0.65
+    ) {
+      if (e.magAmmo <= 0) {
+        // Empty clip -> duck behind Dust2 cover to reload!
+        e.reloadTimer = cfg.reloadSec;
         e.aiState = "take_cover";
-        e.aiTimer = 1.35;
-        e.attackTimer = 0.6;
+        e.aiTimer = cfg.reloadSec + 0.25;
         return;
       }
 
-      e.burstLeft -= 1;
-      e.attackTimer = e.burstLeft > 0 ? Math.min(0.26, cfg.cooldown * 0.25) : cfg.cooldown + Math.random() * 0.35;
-      this.playEnemyAnim(e, "attack", true, 1.15);
+      e.magAmmo -= 1;
+      const inBurst = e.magAmmo % 3 !== 0 && e.magAmmo > 0 && cfg.pellets === 1;
+      e.attackTimer = inBurst ? cfg.burstGap : cfg.cooldown + Math.random() * 0.32;
+      e.firingHoldTimer = 0.42;
       onEnemyShoot?.(false);
 
       if (e.gunMuzzle) {
@@ -948,13 +1129,17 @@ export class EnemyManager {
       }
       combatPool.triggerMuzzleFlash(this.tmpVec, cfg.colorHex);
 
-      // Lead slightly on moving player with role-calibrated accuracy
+      // Predictive target leading based on REX's movement velocity!
+      const leadSec = Math.min(0.32, dist / Math.max(cfg.projSpeed, 12)) * cfg.leadSkill;
+      const predX = playerPos.x + playerVelX * leadSec;
+      const predZ = playerPos.z + playerVelZ * leadSec;
+
       for (let p = 0; p < cfg.pellets; p++) {
         this.tmpAimVec
           .set(
-            playerPos.x - this.tmpVec.x + (Math.random() - 0.5) * dist * cfg.spread,
+            predX - this.tmpVec.x + (Math.random() - 0.5) * dist * cfg.spread,
             playerPos.y + 1.32 - this.tmpVec.y + (Math.random() - 0.5) * dist * cfg.spread * 0.5,
-            playerPos.z - this.tmpVec.z + (Math.random() - 0.5) * dist * cfg.spread,
+            predZ - this.tmpVec.z + (Math.random() - 0.5) * dist * cfg.spread,
           )
           .normalize();
         combatPool.spawnProjectile({
@@ -965,39 +1150,72 @@ export class EnemyManager {
           direction: this.tmpAimVec,
           speed: cfg.projSpeed,
           damage: cfg.damage,
-          range: 46,
+          range: 50,
           splashRadius: 0,
           colorHex: cfg.colorHex,
         });
       }
-    } else if (e.attackTimer < cfg.cooldown - 0.42 || !e.hasLos) {
-      this.playEnemyAnim(e, mLen > 0.1 ? "run" : "idle");
+    }
+
+    // 9. Accurate, Smooth Animation Selection Using All Existing NPC Clips (`idle`, `run`, `attack`)
+    if (e.firingHoldTimer > 0 && e.smoothSpeed < 2.2) {
+      this.playEnemyAnim(e, "attack", false, e.role === "rusher" ? 1.25 : 1.05, 0.14);
+    } else if (e.smoothSpeed > 0.55) {
+      // Scale `run` (0.800s clip) proportionally to real ground velocity -> ZERO ice-skating!
+      const runScale = THREE.MathUtils.clamp(e.smoothSpeed / 4.2, 0.44, 1.26);
+      this.playEnemyAnim(e, "run", false, runScale, 0.2);
+    } else if (e.firingHoldTimer > 0) {
+      this.playEnemyAnim(e, "attack", false, 1.1, 0.14);
+    } else {
+      this.playEnemyAnim(e, "idle", false, 0.94, 0.24);
     }
   }
 
   /**
-   * HUGE ANIMATED BOSS AI — VORGULTH: The Plaguebelly Devourer!
-   * Cycles intelligently through ALL baked Mixamo boss animations:
-   * - `boss_run` (heavy pursuit)
-   * - `boss_block_idle` (armored Iron Guard stance reducing frontal damage!)
-   * - `boss_melee_combo` (sweeping giant spiked cleaver double-slash!)
-   * - `boss_smashed` (colossal ground-pound shockwave — jump with Space or Dodge with F!)
-   * - `boss_run_jump_attack` & `boss_jump` (gap-closing airborne leap slam!)
+   * EMPOWERED MULTI-PHASE BOSS AI — VORGULTH: The Plaguebelly Overlord!
+   * - Phase 1 (100%..50% HP): Heavy armored pursuit, Iron Guard (-60% dmg), Twin Cleaver Combo, Plague Smash + 5-Orb Ring, Crater Leap Slam.
+   * - Phase 2 (< 50% HP — PLAGUE RAGE): Emissive rage surge, 2x Dust2 Elite Reinforcements summon, +26% speed, faster cooldowns, +20% damage, and mid-range 3-Orb Toxic Barrages!
    */
-  private updateBossAi(
+  private updateEmpoweredBossAi(
     e: EnemyEntity,
     dt: number,
     dist: number,
     nx: number,
     nz: number,
     playerPos: THREE.Vector3,
+    playerVelX: number,
+    playerVelZ: number,
     arena: ArenaEnvironment,
     combatPool: CombatPool,
     onPlayerMeleeHit: (damage: number, hitPos: THREE.Vector3, isBoss: boolean) => void,
+    onEnemyShoot?: (isBoss: boolean) => void,
     onBossShockwave?: (origin: THREE.Vector3, radius: number, damage: number) => void,
+    onBossEnrage?: () => void,
   ): void {
-    // Rotate toward player smoothly (slightly slower during heavy attacks so Dodge/flanking feels awesome!)
-    const turnRate = e.bossState === "pursue" || e.bossState === "block" ? 6.5 : 2.6;
+    // Trigger Phase 2 Plague Rage at <= 50% HP!
+    if (!e.bossEnragedTriggered && e.hp <= e.maxHp * 0.5) {
+      e.bossEnragedTriggered = true;
+      e.bossPhase = 2;
+      e.speed = 6.6;
+      if (e.auraRing) {
+        (e.auraRing.material as THREE.MeshBasicMaterial).color.setHex(0xff2a42);
+      }
+      for (const m of e.materials) {
+        m.emissive.setHex(0x5c1410);
+        m.emissiveIntensity = 0.52;
+      }
+      combatPool.spawnSlashWave(e.pos, e.yaw, 0xff2a42, 3.4);
+      this.tmpVec.set(e.pos.x, e.pos.y + 1.5, e.pos.z);
+      combatPool.spawnImpactBurst(this.tmpVec, 0xff2a42, 26);
+      this.spawnBossReinforcements(playerPos, arena);
+      onBossEnrage?.();
+    }
+
+    const p2 = e.bossPhase === 2;
+    const dmgMult = p2 ? 1.22 : 1.0;
+    const cdMult = p2 ? 0.72 : 1.0;
+
+    const turnRate = e.bossState === "pursue" || e.bossState === "block" ? (p2 ? 8.2 : 6.8) : 3.2;
     const targetYaw = Math.atan2(nx, nz);
     let dyaw = targetYaw - e.yaw;
     while (dyaw > Math.PI) dyaw -= Math.PI * 2;
@@ -1006,16 +1224,17 @@ export class EnemyManager {
     e.root.rotation.y = e.yaw;
 
     e.bossStateTimer -= dt;
+    e.bossVolleyCooldown -= dt;
 
     if (e.bossState === "pursue") {
       e.bossBlocking = false;
-      this.playEnemyAnim(e, "boss_run", false, 0.88);
-      if (dist > 4.2) {
-        // Smart wall probe if a Dust2 wall is in front of VORGULTH
+      this.playEnemyAnim(e, "boss_run", false, p2 ? 1.05 : 0.9, 0.16);
+
+      if (dist > 4.4) {
         const baseA = Math.atan2(nx, nz);
         let moveA = baseA;
         this.tmpEyeA.set(e.pos.x, e.pos.y + 1.8, e.pos.z);
-        this.tmpProbe.set(e.pos.x + nx * 3.8, e.pos.y + 1.8, e.pos.z + nz * 3.8);
+        this.tmpProbe.set(e.pos.x + nx * 4.0, e.pos.y + 1.8, e.pos.z + nz * 4.0);
         if (!arena.hasLineOfSight(this.tmpEyeA, this.tmpProbe)) {
           moveA = baseA + 0.85 * e.strafeDir;
         }
@@ -1023,106 +1242,186 @@ export class EnemyManager {
         e.pos.z += Math.cos(moveA) * e.speed * dt;
       }
 
-      if (dist < 5.4 && e.bossStateTimer <= 0.8) {
-        // Close range: either Cleaver Combo or Colossal Ground Smash!
-        if (Math.random() < 0.56) {
+      // Anti-camping ranged 3-Orb Toxic Plague Barrage!
+      if (dist > 11.5 && e.bossVolleyCooldown <= 0) {
+        e.bossVolleyCooldown = p2 ? 3.1 : 4.6;
+        onEnemyShoot?.(true);
+        this.tmpVec.set(e.pos.x + nx * 1.6, e.pos.y + 2.75, e.pos.z + nz * 1.6);
+        combatPool.triggerMuzzleFlash(this.tmpVec, p2 ? 0xff2a42 : 0x7aff3b);
+        const lead = Math.min(0.4, dist / 24) * 0.55;
+        const aimX = playerPos.x + playerVelX * lead - this.tmpVec.x;
+        const aimY = playerPos.y + 1.25 - this.tmpVec.y;
+        const aimZ = playerPos.z + playerVelZ * lead - this.tmpVec.z;
+        const baseA = Math.atan2(aimX, aimZ);
+        const orbAngles = p2 ? [-0.22, -0.07, 0.07, 0.22] : [-0.16, 0, 0.16];
+        const horizLen = Math.max(1, Math.hypot(aimX, aimZ));
+        for (const spreadA of orbAngles) {
+          const a = baseA + spreadA;
+          this.tmpAimVec.set(Math.sin(a) * horizLen, aimY, Math.cos(a) * horizLen).normalize();
+          combatPool.spawnProjectile({
+            fromPlayer: false,
+            style: "boss_orb",
+            origin: this.tmpVec,
+            direction: this.tmpAimVec,
+            speed: p2 ? 25 : 21,
+            damage: Math.round(18 * dmgMult),
+            range: 48,
+            splashRadius: 0,
+            colorHex: p2 ? 0xff3b5c : 0x7aff3b,
+          });
+        }
+      }
+
+      if (dist < 6.1 && e.bossStateTimer <= 0.85) {
+        if (Math.random() < 0.54) {
           e.bossState = "melee_combo";
-          e.bossStateTimer = 1.95;
-          e.bossActionHitApplied = false;
-          this.playEnemyAnim(e, "boss_melee_combo", true, 1.05);
+          e.bossStateTimer = 1.9;
+          e.bossComboStep = 0;
+          this.playEnemyAnim(e, "boss_melee_combo", true, p2 ? 1.2 : 1.08, 0.12);
         } else {
           e.bossState = "smash";
-          e.bossStateTimer = 1.55;
-          e.bossActionHitApplied = false;
-          this.playEnemyAnim(e, "boss_smashed", true, 0.95);
+          e.bossStateTimer = 1.5;
+          e.bossComboStep = 0;
+          this.playEnemyAnim(e, "boss_smashed", true, p2 ? 1.12 : 0.98, 0.12);
         }
       } else if (e.bossStateTimer <= 0) {
-        // Mid/long range decision: Leap Slam gap-closer, Jump, or Iron Guard Block!
         const roll = Math.random();
-        if (dist >= 7.5 && dist <= 22 && roll < 0.52) {
+        if (dist >= 7.0 && dist <= 26 && roll < 0.58) {
           e.bossState = "leap_attack";
-          e.bossStateTimer = 1.65;
-          e.bossActionHitApplied = false;
-          e.bossJumpVelY = 8.4;
+          e.bossStateTimer = 1.58;
+          e.bossComboStep = 0;
+          e.bossJumpVelY = 9.0;
           e.bossLeapDirX = nx;
           e.bossLeapDirZ = nz;
-          this.playEnemyAnim(e, "boss_run_jump_attack", true, 1.05);
-        } else if (dist > 14 && roll < 0.78) {
+          this.playEnemyAnim(e, "boss_run_jump_attack", true, p2 ? 1.16 : 1.05, 0.12);
+        } else if (dist > 14 && roll < 0.8) {
           e.bossState = "jump";
-          e.bossStateTimer = 1.2;
-          e.bossActionHitApplied = false;
-          e.bossJumpVelY = 7.6;
+          e.bossStateTimer = 1.15;
+          e.bossComboStep = 0;
+          e.bossJumpVelY = 8.0;
           e.bossLeapDirX = nx;
           e.bossLeapDirZ = nz;
-          this.playEnemyAnim(e, "boss_jump", true, 1.05);
+          this.playEnemyAnim(e, "boss_jump", true, 1.08, 0.12);
         } else {
           e.bossState = "block";
           e.bossBlocking = true;
-          e.bossStateTimer = 1.85;
-          this.playEnemyAnim(e, "boss_block_idle", true, 1.0);
+          e.bossStateTimer = 1.7 * cdMult;
+          this.playEnemyAnim(e, "boss_block_idle", true, 1.0, 0.14);
         }
       }
     } else if (e.bossState === "block") {
       e.bossBlocking = true;
-      // Slowly stalk forward in armored Iron Guard!
       if (dist > 5.0) {
-        e.pos.x += nx * e.speed * 0.35 * dt;
-        e.pos.z += nz * e.speed * 0.35 * dt;
+        e.pos.x += nx * e.speed * 0.44 * dt;
+        e.pos.z += nz * e.speed * 0.44 * dt;
       }
-      if (e.bossStateTimer <= 0 || dist < 4.4) {
+      // Punish greedy close-range rushing out of Iron Guard!
+      if (dist < 5.6 && e.bossStateTimer < 1.15) {
+        e.bossBlocking = false;
+        e.bossState = "melee_combo";
+        e.bossStateTimer = 1.85;
+        e.bossComboStep = 0;
+        this.playEnemyAnim(e, "boss_melee_combo", true, p2 ? 1.22 : 1.1, 0.1);
+      } else if (e.bossStateTimer <= 0) {
         e.bossBlocking = false;
         e.bossState = "pursue";
-        e.bossStateTimer = 1.5;
+        e.bossStateTimer = 1.3 * cdMult;
       }
     } else if (e.bossState === "melee_combo") {
       e.bossBlocking = false;
-      // Slight forward lunge during cleaver swing
-      if (e.bossStateTimer > 0.6 && dist > 3.2) {
-        e.pos.x += nx * e.speed * 0.65 * dt;
-        e.pos.z += nz * e.speed * 0.65 * dt;
+      if (e.bossStateTimer > 0.45 && dist > 3.2) {
+        e.pos.x += nx * e.speed * 0.72 * dt;
+        e.pos.z += nz * e.speed * 0.72 * dt;
       }
-      // Mid-swing impact check!
-      if (!e.bossActionHitApplied && e.bossStateTimer <= 1.05) {
-        e.bossActionHitApplied = true;
-        combatPool.spawnSlashWave(e.pos, e.yaw, 0xff2a42, 2.35);
-        if (dist < 6.1) {
-          onPlayerMeleeHit(24, playerPos, true);
+      // Twin Cleaver Slash Hit 1!
+      if (e.bossComboStep === 0 && e.bossStateTimer <= 1.18) {
+        e.bossComboStep = 1;
+        combatPool.spawnSlashWave(e.pos, e.yaw, 0xff2a42, 2.55);
+        if (dist < 6.8) {
+          onPlayerMeleeHit(Math.round(28 * dmgMult), playerPos, true);
+        }
+      }
+      // Twin Cleaver Slash Hit 2!
+      if (e.bossComboStep === 1 && e.bossStateTimer <= 0.48) {
+        e.bossComboStep = 2;
+        combatPool.spawnSlashWave(e.pos, e.yaw + 0.3, 0xff5a1f, 2.85);
+        if (dist < 7.0) {
+          onPlayerMeleeHit(Math.round(32 * dmgMult), playerPos, true);
         }
       }
       if (e.bossStateTimer <= 0) {
         e.bossState = "pursue";
-        e.bossStateTimer = 1.4 + Math.random() * 0.7;
+        e.bossStateTimer = (1.25 + Math.random() * 0.55) * cdMult;
       }
     } else if (e.bossState === "smash") {
       e.bossBlocking = false;
-      if (!e.bossActionHitApplied && e.bossStateTimer <= 0.72) {
-        e.bossActionHitApplied = true;
-        combatPool.spawnSlashWave(e.pos, e.yaw, 0x7aff3b, 2.9);
-        this.tmpVec.set(e.pos.x, e.pos.y + 0.5, e.pos.z);
-        combatPool.spawnImpactBurst(this.tmpVec, 0x7aff3b, 24);
-        onBossShockwave?.(e.pos, 8.2, 26);
+      if (e.bossComboStep === 0 && e.bossStateTimer <= 0.72) {
+        e.bossComboStep = 1;
+        combatPool.spawnSlashWave(e.pos, e.yaw, 0x7aff3b, 3.35);
+        this.tmpVec.set(e.pos.x, e.pos.y + 0.65, e.pos.z);
+        combatPool.spawnImpactBurst(this.tmpVec, 0x7aff3b, 26);
+        onBossShockwave?.(e.pos, 9.8, Math.round(36 * dmgMult));
+
+        // Unleash radial 5-orb Plague Ring outward on every Ground Smash!
+        const ringCount = p2 ? 7 : 5;
+        const baseA = Math.atan2(nx, nz);
+        for (let k = 0; k < ringCount; k++) {
+          const a = baseA + (k - (ringCount - 1) * 0.5) * 0.48;
+          this.tmpAimVec.set(Math.sin(a), 0.03, Math.cos(a)).normalize();
+          this.tmpVec.set(e.pos.x + Math.sin(a) * 1.4, e.pos.y + 1.35, e.pos.z + Math.cos(a) * 1.4);
+          combatPool.spawnProjectile({
+            fromPlayer: false,
+            style: "boss_orb",
+            origin: this.tmpVec,
+            direction: this.tmpAimVec,
+            speed: p2 ? 23 : 19,
+            damage: Math.round(20 * dmgMult),
+            range: 42,
+            splashRadius: 0,
+            colorHex: 0x7aff3b,
+          });
+        }
       }
       if (e.bossStateTimer <= 0) {
         e.bossState = "pursue";
-        e.bossStateTimer = 1.7 + Math.random() * 0.7;
+        e.bossStateTimer = (1.45 + Math.random() * 0.6) * cdMult;
       }
     } else if (e.bossState === "leap_attack" || e.bossState === "jump") {
       e.bossBlocking = false;
-      if (e.bossStateTimer > 0.45) {
-        const leapSpd = e.bossState === "leap_attack" ? 10.5 : 8.5;
+      if (e.bossStateTimer > 0.42) {
+        const leapSpd = e.bossState === "leap_attack" ? (p2 ? 13.0 : 11.4) : 9.4;
         e.pos.x += e.bossLeapDirX * leapSpd * dt;
         e.pos.z += e.bossLeapDirZ * leapSpd * dt;
       }
-      if (e.bossState === "leap_attack" && !e.bossActionHitApplied && e.bossStateTimer <= 0.52) {
-        e.bossActionHitApplied = true;
-        combatPool.spawnSlashWave(e.pos, e.yaw, 0xff5a1f, 2.8);
-        this.tmpVec.set(e.pos.x, e.pos.y + 0.5, e.pos.z);
-        combatPool.spawnImpactBurst(this.tmpVec, 0xff5a1f, 22);
-        onBossShockwave?.(e.pos, 7.6, 28);
+      if (e.bossState === "leap_attack" && e.bossComboStep === 0 && e.bossStateTimer <= 0.52) {
+        e.bossComboStep = 1;
+        combatPool.spawnSlashWave(e.pos, e.yaw, 0xff5a1f, 3.15);
+        this.tmpVec.set(e.pos.x, e.pos.y + 0.55, e.pos.z);
+        combatPool.spawnImpactBurst(this.tmpVec, 0xff5a1f, 24);
+        onBossShockwave?.(e.pos, 8.6, Math.round(34 * dmgMult));
+
+        // 3 scatter crater orbs on Leap Slam impact!
+        const baseA = Math.atan2(nx, nz);
+        for (const off of [-0.42, 0, 0.42]) {
+          const a = baseA + off;
+          this.tmpAimVec.set(Math.sin(a), 0.04, Math.cos(a)).normalize();
+          this.tmpVec.set(e.pos.x + Math.sin(a) * 1.4, e.pos.y + 1.35, e.pos.z + Math.cos(a) * 1.4);
+          combatPool.spawnProjectile({
+            fromPlayer: false,
+            style: "boss_orb",
+            origin: this.tmpVec,
+            direction: this.tmpAimVec,
+            speed: p2 ? 24 : 20,
+            damage: Math.round(18 * dmgMult),
+            range: 36,
+            splashRadius: 0,
+            colorHex: 0xff5a1f,
+          });
+        }
       }
       if (e.bossStateTimer <= 0) {
         e.bossState = "pursue";
-        e.bossStateTimer = 1.6 + Math.random() * 0.7;
+        e.bossStateTimer = (1.35 + Math.random() * 0.55) * cdMult;
       }
     }
   }
@@ -1139,6 +1438,7 @@ export class EnemyManager {
   }
 
   clearAll(): void {
+    this.squadAlertTimer = 0;
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       this.removeEnemyAt(i);
     }

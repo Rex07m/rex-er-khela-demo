@@ -84,6 +84,9 @@ const INITIAL_HUD: ArenaHudSnapshot = {
   activeSlot: "primary",
   primaryWeaponId: "assault_m4",
   secondaryWeaponId: "pistol",
+  meleeWeaponId: "combat_knife",
+  isFreeHand: false,
+  heroAnimState: "orc_idle",
   ammo: 30,
   magSize: 30,
   reserveAmmo: STARTING_AMMO_POOL - 30,
@@ -103,7 +106,7 @@ const INITIAL_HUD: ArenaHudSnapshot = {
   crosshairSpread: 11,
   hitmarkerActive: false,
   toasts: [],
-  boss: { active: false, name: "", hp: 0, maxHp: 1, blocking: false, actionLabel: "" },
+  boss: { active: false, name: "", hp: 0, maxHp: 1, phase: 1, blocking: false, actionLabel: "" },
   endlessMode: false,
 };
 
@@ -122,9 +125,16 @@ export default function GameOverlay({
   const [shopTab, setShopTab] = useState<ShopTab>("primary");
   const [lobbySettingsOpen, setLobbySettingsOpen] = useState(false);
   const [hudEditorOpen, setHudEditorOpen] = useState(false);
-  const [isLandscape, setIsLandscape] = useState(() =>
-    typeof window !== "undefined" ? window.innerWidth > window.innerHeight && window.innerHeight <= 540 : false,
-  );
+  const [viewportInfo, setViewportInfo] = useState(() => {
+    if (typeof window === "undefined") return { isLandscape: false, isMobilePortrait: false };
+    const isMobile = window.matchMedia("(max-width: 920px), (pointer: coarse)").matches;
+    return {
+      isLandscape: window.innerWidth > window.innerHeight && window.innerHeight <= 540,
+      isMobilePortrait: isMobile && window.innerHeight > window.innerWidth,
+    };
+  });
+  const autoRotatedLandscape = viewportInfo.isMobilePortrait && hud.settings.autoRotateLandscape;
+  const effectiveLandscape = viewportInfo.isLandscape || autoRotatedLandscape;
 
   // Mobile multi-touch refs & visual states (BGMI / Free Fire independent pointers!)
   const joyPadRef = useRef<HTMLDivElement | null>(null);
@@ -151,11 +161,23 @@ export default function GameOverlay({
 
   useEffect(() => {
     const onResize = () => {
-      setIsLandscape(window.innerWidth > window.innerHeight && window.innerHeight <= 540);
+      const isMobile = window.matchMedia("(max-width: 920px), (pointer: coarse)").matches;
+      setViewportInfo({
+        isLandscape: window.innerWidth > window.innerHeight && window.innerHeight <= 540,
+        isMobilePortrait: isMobile && window.innerHeight > window.innerWidth,
+      });
     };
     window.addEventListener("resize", onResize, { passive: true });
-    return () => window.removeEventListener("resize", onResize);
+    window.addEventListener("orientationchange", onResize, { passive: true });
+    return () => {
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("orientationchange", onResize);
+    };
   }, []);
+
+  useEffect(() => {
+    engineRef.current?.setRotatedLandscape(autoRotatedLandscape);
+  }, [autoRotatedLandscape]);
 
   useEffect(() => {
     if (!webglSupported || !hostRef.current) return;
@@ -196,9 +218,11 @@ export default function GameOverlay({
     const rect = pad.getBoundingClientRect();
     const cx = rect.left + rect.width * 0.5;
     const cy = rect.top + rect.height * 0.5;
-    const maxR = rect.width * 0.38;
-    let dx = clientX - cx;
-    let dy = clientY - cy;
+    const maxR = Math.min(rect.width, rect.height) * 0.38;
+    const rawDx = clientX - cx;
+    const rawDy = clientY - cy;
+    let dx = autoRotatedLandscape ? rawDy : rawDx;
+    let dy = autoRotatedLandscape ? -rawDx : rawDy;
     const dist = Math.hypot(dx, dy);
     if (dist > maxR) {
       dx = (dx / dist) * maxR;
@@ -244,6 +268,7 @@ export default function GameOverlay({
   const activeWeapon = WEAPON_BY_ID[hud.activeWeaponId];
   const primaryDef = WEAPON_BY_ID[hud.primaryWeaponId];
   const secondaryDef = WEAPON_BY_ID[hud.secondaryWeaponId];
+  const meleeDef = WEAPON_BY_ID[hud.meleeWeaponId];
   const hpPct = Math.max(0, Math.min(100, Math.round((hud.hp / Math.max(hud.maxHp, 1)) * 100)));
   const bossPct = Math.max(0, Math.min(100, Math.round((hud.boss.hp / Math.max(hud.boss.maxHp, 1)) * 100)));
   const kb = hud.settings.keybinds;
@@ -254,7 +279,7 @@ export default function GameOverlay({
   const resolvedMobileButtons: Record<MobileControlId, MobileButtonLayout> = (() => {
     const mh = hud.settings.mobileHud;
     if (mh.customized) return mh.buttons;
-    const base = createDefaultMobileButtons(isLandscape);
+    const base = createDefaultMobileButtons(effectiveLandscape);
     const out = { ...base };
     for (const id of Object.keys(out) as MobileControlId[]) {
       out[id] = { ...out[id], opacity: mh.globalOpacity };
@@ -295,7 +320,11 @@ export default function GameOverlay({
         {list.map((w) => {
           const owned = hud.lobbyProfile.ownedWeapons.includes(w.id);
           const equipped =
-            w.slot === "primary" ? hud.primaryWeaponId === w.id : hud.secondaryWeaponId === w.id;
+            w.slot === "primary"
+              ? hud.primaryWeaponId === w.id
+              : w.slot === "melee"
+                ? hud.meleeWeaponId === w.id
+                : hud.secondaryWeaponId === w.id;
           const canAfford = hud.lobbyProfile.cash >= w.price;
           const dmgPct = Math.min(100, Math.round((w.damage * w.pellets) / 1.35));
           return (
@@ -362,10 +391,13 @@ export default function GameOverlay({
       }}
     >
       <div
-        className="arena-root"
+        className={`arena-root${autoRotatedLandscape ? " is-auto-landscape" : ""}`}
         data-phase={hud.phase}
         data-prep-shop={hud.prepShopOpen ? "open" : "closed"}
         data-invincible={hud.isInvincible ? "true" : "false"}
+        data-auto-landscape={autoRotatedLandscape ? "true" : "false"}
+        data-slot={hud.activeSlot}
+        data-anim={hud.heroAnimState}
         data-stance={hud.stance}
         data-ads={hud.adsActive ? "true" : "false"}
         data-scope={hud.activeScopeType}
@@ -470,8 +502,8 @@ export default function GameOverlay({
                     BATTLE ROYALE ARMORY SHOP · CLOSES AUTOMATICALLY IN {prepSecondsCeil}s
                   </span>
                   <p>
-                    1: <strong>{primaryDef.shortName}</strong> · 2: <strong>{secondaryDef.shortName}</strong> ·{" "}
-                    <strong>{hud.ammo + hud.reserveAmmo} Ammo</strong> · <strong>{hud.medkitsLeft} Medikit</strong>
+                    1: <strong>{primaryDef.shortName}</strong> · 2: <strong>{secondaryDef.shortName}</strong> · 4:{" "}
+                    <strong>{meleeDef.shortName}</strong> · <strong>{hud.ammo + hud.reserveAmmo} Ammo</strong>
                   </p>
                 </div>
 
@@ -527,7 +559,7 @@ export default function GameOverlay({
                     </div>
                   ) : shopTab === "melee" ? (
                     <div className="arena-loadout-section">
-                      <h3>Melee Weapons · Infinite Ammo (Slot {formatKeyCode(kb.secondarySlot)})</h3>
+                      <h3>Melee Weapons · Dedicated Slot {formatKeyCode(kb.meleeSlot)} (Infinite Ammo)</h3>
                       {renderShopWeaponGrid(MELEE_WEAPONS, true)}
                     </div>
                   ) : (
@@ -840,10 +872,12 @@ export default function GameOverlay({
               </div>
             ) : null}
 
-            {/* Huge Animated Boss Health Bar (VORGULTH) */}
+            {/* Huge Animated Boss Health Bar (VORGULTH · Multi-Phase) */}
             {hud.boss.active ? (
               <div
-                className={`arena-boss-bar${hud.boss.blocking ? " is-blocking" : ""}`}
+                className={`arena-boss-bar${hud.boss.blocking ? " is-blocking" : ""}${
+                  hud.boss.phase === 2 ? " is-phase2" : ""
+                }`}
                 role="status"
                 aria-label={`Boss health: ${hud.boss.name}`}
               >
@@ -873,20 +907,24 @@ export default function GameOverlay({
                   } as CSSProperties
                 }
               >
-                <div className={`arena-ammo-pill${hud.magSize > 0 && hud.reserveAmmo <= 25 ? " is-low-ammo" : ""}`}>
+                <div className={`arena-ammo-pill${!hud.isFreeHand && hud.magSize > 0 && hud.reserveAmmo <= 25 ? " is-low-ammo" : ""}`}>
                   <Crosshair size={14} aria-hidden="true" />
-                  <span>{activeWeapon.shortName}</span>
-                  <span className="arena-scope-mini-tag">{activeWeapon.scopeLabel}</span>
+                  <span>{hud.isFreeHand ? "FREE HAND" : activeWeapon.shortName}</span>
+                  <span className="arena-scope-mini-tag">
+                    {hud.isFreeHand ? "+18% SPRINT" : activeWeapon.scopeLabel}
+                  </span>
                   <span className="arena-ammo-count">
-                    {hud.reloading
-                      ? "RELOADING..."
-                      : hud.magSize > 0
-                        ? `${hud.ammo} / ${hud.reserveAmmo}`
-                        : "∞ MELEE"}
+                    {hud.isFreeHand
+                      ? "UNARMED RUN"
+                      : hud.reloading
+                        ? "RELOADING..."
+                        : hud.magSize > 0
+                          ? `${hud.ammo} / ${hud.reserveAmmo}`
+                          : "∞ MELEE"}
                   </span>
                 </div>
 
-                <div className="arena-two-slot-bar" role="group" aria-label="Equipped Match Weapons">
+                <div className="arena-four-slot-bar" role="group" aria-label="Equipped Match Weapons">
                   <button
                     type="button"
                     className={`arena-slot-card${hud.activeSlot === "primary" ? " is-active" : ""}`}
@@ -928,17 +966,64 @@ export default function GameOverlay({
                   >
                     <span className="arena-slot-num">{formatKeyCode(kb.secondarySlot)}</span>
                     <div>
-                      <small>SECONDARY</small>
+                      <small>SIDEARM</small>
                       <strong>{secondaryDef.shortName}</strong>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`arena-slot-card is-freehand${hud.activeSlot === "freehand" ? " is-active" : ""}`}
+                    aria-pressed={hud.activeSlot === "freehand"}
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      engineRef.current?.equipMatchSlot("freehand");
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        engineRef.current?.equipMatchSlot("freehand");
+                      }
+                    }}
+                  >
+                    <span className="arena-slot-num">{formatKeyCode(kb.freeHandSlot)}</span>
+                    <div>
+                      <small>FREE HAND</small>
+                      <strong>Fast Run</strong>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`arena-slot-card is-melee${hud.activeSlot === "melee" ? " is-active" : ""}`}
+                    aria-pressed={hud.activeSlot === "melee"}
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      engineRef.current?.equipMatchSlot("melee");
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        engineRef.current?.equipMatchSlot("melee");
+                      }
+                    }}
+                  >
+                    <span className="arena-slot-num">{formatKeyCode(kb.meleeSlot)}</span>
+                    <div>
+                      <small>MELEE</small>
+                      <strong>{meleeDef.shortName}</strong>
                     </div>
                   </button>
                 </div>
 
                 <div className="arena-controls-hint">
-                  {formatKeyCode(kb.forward)}/{formatKeyCode(kb.left)}/{formatKeyCode(kb.backward)}/{formatKeyCode(kb.right)} Move ·{" "}
-                  {formatKeyCode(kb.sprint)} Run · {formatKeyCode(kb.dodge)} Dodge · {formatKeyCode(kb.crouch)} Crouch ·{" "}
-                  {formatKeyCode(kb.jump)} Jump · LMB Shoot · RMB Scope ({hud.settings.toggleScope ? "Toggle" : "Hold"}) ·{" "}
-                  {formatKeyCode(kb.useMedkit)} Medikit · {formatKeyCode(kb.reload)} Reload · {formatKeyCode(kb.pause)} Settings
+                  Scroll / {formatKeyCode(kb.primarySlot)}-{formatKeyCode(kb.meleeSlot)} Switch ·{" "}
+                  {formatKeyCode(kb.freeHandSlot)} Free Hand · {formatKeyCode(kb.sprint)} Run ·{" "}
+                  {formatKeyCode(kb.dodge)} Dodge · {formatKeyCode(kb.crouch)} Crouch ·{" "}
+                  {formatKeyCode(kb.jump)} Jump · LMB Shoot · RMB Scope · {formatKeyCode(kb.reload)} Reload ·{" "}
+                  {formatKeyCode(kb.pause)} Settings
                 </div>
               </div>
             ) : null}
@@ -1215,6 +1300,7 @@ export default function GameOverlay({
         {/* ==================== CUSTOM MOBILE BUTTON MAP EDITOR ==================== */}
         {hudEditorOpen ? (
           <CustomHudEditor
+            rotatedLandscape={autoRotatedLandscape}
             hudConfig={
               hud.settings.mobileHud.customized
                 ? hud.settings.mobileHud

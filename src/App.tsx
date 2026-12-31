@@ -203,11 +203,39 @@ export function App() {
   function handleOpenArena() {
     sceneRef.current?.setPaused(true);
     setPlayOpen(true);
+    // On mobile/touch devices, request native Fullscreen + Landscape Orientation lock right inside the user click gesture!
+    const isMobileDevice = caps.isCoarsePointer || window.innerWidth <= 920;
+    if (isMobileDevice && typeof document !== "undefined") {
+      try {
+        const lockLandscape = () => {
+          const orient = screen.orientation as ScreenOrientation & {
+            lock?: (o: string) => Promise<void>;
+          };
+          orient?.lock?.("landscape")?.catch(() => {});
+        };
+        const fsReq = document.documentElement.requestFullscreen?.();
+        if (fsReq && typeof fsReq.then === "function") {
+          fsReq.then(lockLandscape).catch(lockLandscape);
+        } else {
+          lockLandscape();
+        }
+      } catch {
+        // Fallback CSS auto-rotate handles browsers without orientation.lock
+      }
+    }
   }
 
   function handleExitArena() {
     setPlayOpen(false);
     sceneRef.current?.setPaused(motionPaused);
+    try {
+      screen.orientation?.unlock?.();
+      if (document.fullscreenElement) {
+        void document.exitFullscreen?.();
+      }
+    } catch {
+      // Ignore fullscreen/orientation unlock guards
+    }
   }
 
   function handleWorkWithMeFromArena() {

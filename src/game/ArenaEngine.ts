@@ -3,7 +3,7 @@ import { ArenaEnvironment } from "./ArenaEnvironment";
 import { AudioManager, type MovementGait } from "./AudioManager";
 import { CombatPool } from "./CombatPool";
 import { EnemyManager, type BossHudState } from "./EnemyManager";
-import { HeroController } from "./HeroController";
+import { HeroController, type HeroAnimState } from "./HeroController";
 import { InputController } from "./InputController";
 import { LootManager, type LootPickupEvent } from "./LootManager";
 import {
@@ -19,9 +19,9 @@ import {
   SHOP_SUPPLIES,
   WEAPON_BY_ID,
   WEAPONS,
+  type ActiveMatchSlot,
   type ScopeType,
   type WeaponId,
-  type WeaponSlot,
 } from "./weaponsData";
 
 export type ArenaPhase = "loading" | "lobby" | "prep" | "playing" | "paused" | "victory" | "gameover";
@@ -56,9 +56,12 @@ export interface ArenaHudSnapshot {
   respawningTimer: number;
   hasCaptainTarget: boolean;
   activeWeaponId: WeaponId;
-  activeSlot: WeaponSlot;
+  activeSlot: ActiveMatchSlot;
   primaryWeaponId: WeaponId;
   secondaryWeaponId: WeaponId;
+  meleeWeaponId: WeaponId;
+  isFreeHand: boolean;
+  heroAnimState: HeroAnimState;
   ammo: number;
   magSize: number;
   reserveAmmo: number;
@@ -140,10 +143,12 @@ export class ArenaEngine {
   private awaitingBossChest = false;
   private endlessMode = false;
 
-  // Limited Reserve Ammo System (starts strictly at 150 total ammo + Pre-Match Shop bonus!)
+  // 4-Slot Loadout: Slot 1 Primary | Slot 2 Sidearm | Slot 3 Free Hand Fast Run | Slot 4 Melee
   private primaryWeaponId: WeaponId = this.profile.selectedPrimary;
   private secondaryWeaponId: WeaponId = this.profile.selectedSecondary;
-  private activeSlot: WeaponSlot = "primary";
+  private meleeWeaponId: WeaponId = this.profile.selectedMelee;
+  private activeSlot: ActiveMatchSlot = "primary";
+  private lastCombatSlot: "primary" | "secondary" | "melee" = "primary";
   private activeWeaponId: WeaponId = this.profile.selectedPrimary;
   private readonly ammoByWeapon = new Map<WeaponId, number>();
   private reserveAmmo = STARTING_AMMO_POOL;
@@ -165,6 +170,8 @@ export class ArenaEngine {
   private isCrouching = false;
   private isGrounded = true;
   private verticalVel = 0;
+  private airTime = 0;
+  private idleTime = 0;
   private dodgeTimer = 0;
   private dodgeIFrameTimer = 0;
   private dodgeCooldown = 0;
@@ -257,6 +264,7 @@ export class ArenaEngine {
       onUseMedkit: () => this.useCarryMedkit(),
       onSwapSlot: () => this.swapPrimarySecondary(),
       onSelectSlot: (slot) => this.equipMatchSlot(slot),
+      onWheelSwitch: (dir) => this.cycleWeaponSlot(dir),
       onToggleCrouch: () => this.toggleCrouch(),
       onTogglePause: () => this.togglePause(),
       onCursorLockChange: (locked) => {
@@ -265,10 +273,11 @@ export class ArenaEngine {
       },
       onScopeChange: (active) => {
         const def = WEAPON_BY_ID[this.activeWeaponId];
-        if (active && def.fireStyle === "melee") {
+        if (active && (this.activeSlot === "freehand" || def.fireStyle === "melee")) {
           this.input.exitAds();
           return;
         }
+        this.idleTime = 0;
         this.audio.unlock();
         this.audio.playScopeToggle(active);
         if (active) {
@@ -340,6 +349,8 @@ export class ArenaEngine {
     this.isCrouching = false;
     this.isGrounded = true;
     this.verticalVel = 0;
+    this.airTime = 0;
+    this.idleTime = 0;
     this.dodgeTimer = 0;
     this.dodgeIFrameTimer = 0;
     this.dodgeCooldown = 0;
@@ -432,12 +443,20 @@ export class ArenaEngine {
       this.primaryWeaponId = id;
       this.profile.selectedPrimary = id;
       this.activeSlot = "primary";
+      this.lastCombatSlot = "primary";
+    } else if (def.slot === "melee") {
+      this.meleeWeaponId = id;
+      this.profile.selectedMelee = id;
+      this.activeSlot = "melee";
+      this.lastCombatSlot = "melee";
     } else {
       this.secondaryWeaponId = id;
       this.profile.selectedSecondary = id;
       this.activeSlot = "secondary";
+      this.lastCombatSlot = "secondary";
     }
     this.activeWeaponId = id;
+    this.idleTime = 0;
     saveProfile(this.profile);
 
     // During 30s Prep phase, sync magazine cleanly from the match ammo pool & equip directly into REX's hands!
@@ -453,6 +472,7 @@ export class ArenaEngine {
 
     this.audio.unlock();
     this.audio.playWeaponEquip(id);
+    this.hero.setFreeHandMode(false);
     await this.hero.equipWeapon(id, inPrep);
     this.emitHud();
     return true;
@@ -545,6 +565,8 @@ export class ArenaEngine {
     this.isCrouching = false;
     this.isGrounded = true;
     this.verticalVel = 0;
+    this.airTime = 0;
+    this.idleTime = 0;
     this.dodgeTimer = 0;
     this.dodgeIFrameTimer = 0;
     this.dodgeCooldown = 0;
@@ -593,7 +615,9 @@ export class ArenaEngine {
     this.targetCamPitch = 0.08;
     this.prevGroundY = sp.y;
     this.activeSlot = "primary";
+    this.lastCombatSlot = "primary";
     this.activeWeaponId = this.primaryWeaponId;
+    this.hero.setFreeHandMode(false);
     this.hero.reset(sp.x, sp.y, sp.z, Math.PI);
     void this.hero.equipWeapon(this.activeWeaponId, true);
 
@@ -629,8 +653,13 @@ export class ArenaEngine {
     this.waveRespawnsLeft = 1;
     this.isGrounded = true;
     this.verticalVel = 0;
+    this.airTime = 0;
+    this.idleTime = 0;
+    this.hero.setFreeHandMode(this.activeSlot === "freehand");
     this.hero.reset(this.hero.pos.x, this.hero.pos.y, this.hero.pos.z, this.hero.yaw);
-    void this.hero.equipWeapon(this.activeWeaponId, true);
+    if (this.activeSlot !== "freehand") {
+      void this.hero.equipWeapon(this.activeWeaponId, true);
+    }
     this.spawnCurrentWave();
     this.phase = "playing";
     this.lastTime = performance.now();
@@ -676,6 +705,8 @@ export class ArenaEngine {
     if (this.isCrouching) this.isCrouching = false;
     this.isGrounded = false;
     this.verticalVel = JUMP_VELOCITY;
+    this.airTime = 0.01;
+    this.idleTime = 0;
     this.stance = "jump";
     this.audio.unlock();
     this.audio.updateFootsteps("idle");
@@ -723,6 +754,7 @@ export class ArenaEngine {
     this.dodgeTimer = DODGE_DURATION;
     this.dodgeIFrameTimer = DODGE_IFRAMES;
     this.dodgeCooldown = DODGE_COOLDOWN;
+    this.idleTime = 0;
     this.stance = "dodge";
     this.hero.yaw = Math.atan2(dx, dz);
 
@@ -752,23 +784,55 @@ export class ArenaEngine {
     this.emitHud();
   }
 
-  equipMatchSlot(slot: WeaponSlot): void {
-    const nextId = slot === "primary" ? this.primaryWeaponId : this.secondaryWeaponId;
-    if (this.activeWeaponId === nextId) return;
+  equipMatchSlot(slot: ActiveMatchSlot): void {
+    if (this.activeSlot === slot) return;
     this.input.exitAds();
     this.hero.setFirstPersonScopeHide(false);
     this.activeSlot = slot;
-    this.activeWeaponId = nextId;
     this.reloadTimer = 0;
     this.fireCooldown = 0.14;
+    this.idleTime = 0;
     this.audio.unlock();
+
+    if (slot === "freehand") {
+      this.hero.setFreeHandMode(true);
+      this.audio.playWeaponEquip("combat_knife");
+      this.emitHud();
+      return;
+    }
+
+    this.lastCombatSlot = slot;
+    const nextId =
+      slot === "primary"
+        ? this.primaryWeaponId
+        : slot === "melee"
+          ? this.meleeWeaponId
+          : this.secondaryWeaponId;
+    this.activeWeaponId = nextId;
+    this.hero.setFreeHandMode(false);
     this.audio.playWeaponEquip(nextId);
     void this.hero.equipWeapon(nextId, true);
     this.emitHud();
   }
 
+  cycleWeaponSlot(dir: 1 | -1): void {
+    const order: ActiveMatchSlot[] = ["primary", "secondary", "freehand", "melee"];
+    const curIdx = order.indexOf(this.activeSlot);
+    const nextIdx = (curIdx + dir + order.length) % order.length;
+    this.equipMatchSlot(order[nextIdx]);
+  }
+
   swapPrimarySecondary(): void {
+    if (this.activeSlot === "freehand") {
+      this.equipMatchSlot(this.lastCombatSlot);
+      return;
+    }
     this.equipMatchSlot(this.activeSlot === "primary" ? "secondary" : "primary");
+  }
+
+  setRotatedLandscape(rotated: boolean): void {
+    this.input.setRotatedLandscape(rotated);
+    window.setTimeout(() => this.handleResize(), 40);
   }
 
   toggleCrouch(): void {
@@ -784,7 +848,7 @@ export class ArenaEngine {
 
   startReload(): void {
     const canAct = this.phase === "playing" || (this.phase === "prep" && !this.prepShopOpen);
-    if (!canAct || this.reloadTimer > 0 || this.dodgeTimer > 0) return;
+    if (!canAct || this.activeSlot === "freehand" || this.reloadTimer > 0 || this.dodgeTimer > 0) return;
     const def = WEAPON_BY_ID[this.activeWeaponId];
     if (def.magSize <= 0) return;
     const cur = this.ammoByWeapon.get(def.id) ?? 0;
@@ -857,7 +921,7 @@ export class ArenaEngine {
 
   toggleMobileAds(): void {
     const canAct = this.phase === "playing" || (this.phase === "prep" && !this.prepShopOpen);
-    if (!canAct || this.dodgeTimer > 0) return;
+    if (!canAct || this.activeSlot === "freehand" || this.dodgeTimer > 0) return;
     const def = WEAPON_BY_ID[this.activeWeaponId];
     if (def.fireStyle === "melee") return;
     const next = !this.input.aimingAds;
@@ -955,6 +1019,10 @@ export class ArenaEngine {
         isDodging: false,
         isAds: false,
         isAirborne: false,
+        airTime: 0,
+        verticalVel: 0,
+        idleTime: 0,
+        isFreeHand: false,
         isDead: false,
         isVictory: false,
         isLobby: true,
@@ -999,6 +1067,10 @@ export class ArenaEngine {
         isDodging: false,
         isAds: false,
         isAirborne: false,
+        airTime: 0,
+        verticalVel: 0,
+        idleTime: 0,
+        isFreeHand: false,
         isDead: true,
         isVictory: false,
         isLobby: false,
@@ -1018,6 +1090,7 @@ export class ArenaEngine {
     const isPlaying = this.phase === "playing";
     const isPrep = this.phase === "prep";
     const canControlHero = isPlaying || (isPrep && !this.prepShopOpen);
+    const isFreeHandNow = this.activeSlot === "freehand";
     const activeDef = WEAPON_BY_ID[this.activeWeaponId];
     let gait: MovementGait = "idle";
     let horizontalSpeed = 0;
@@ -1025,7 +1098,8 @@ export class ArenaEngine {
     let moveLocalRight = 0;
     let wantsSprint = false;
     const isDodgingNow = canControlHero && this.dodgeTimer > 0;
-    const isAdsNow = canControlHero && !isDodgingNow && this.input.aimingAds && activeDef.fireStyle !== "melee";
+    const isAdsNow =
+      canControlHero && !isFreeHandNow && !isDodgingNow && this.input.aimingAds && activeDef.fireStyle !== "melee";
     const isOpticalScope = isAdsNow && (activeDef.scopeType === "4x" || activeDef.scopeType === "8x");
 
     if (canControlHero) {
@@ -1063,24 +1137,26 @@ export class ArenaEngine {
         const movingBack = localMove.forward < -0.3;
         const movingSide = Math.abs(localMove.right) > Math.abs(localMove.forward) * 1.1;
 
-        // Weighted, grounded movement speeds synced strictly to calibrated walk/run/sprint animation cadences!
+        // Weighted, grounded movement speeds (Slot 3 Free Hand unlocks +18% BGMI/PUBG fast unarmed sprint!)
         let targetSpeed = 0;
         if (hasMoveInput) {
           if (this.isCrouching) {
-            targetSpeed = 1.72 * (movingBack ? 0.88 : 1.0);
+            targetSpeed = (isFreeHandNow ? 1.92 : 1.72) * (movingBack ? 0.88 : 1.0);
           } else if (isAdsNow) {
             targetSpeed = 1.35;
           } else if (wantsSprint) {
-            if (isMelee) {
-              targetSpeed = 5.05 * (movingBack ? 0.86 : 1.0);
+            if (isFreeHandNow) {
+              targetSpeed = movingBack ? 5.35 : movingSide ? 5.85 : 6.45;
+            } else if (isMelee) {
+              targetSpeed = 5.35 * (movingBack ? 0.86 : 1.0);
             } else {
               targetSpeed = movingBack ? 4.65 : movingSide ? 5.05 : 5.55;
             }
           } else {
             if (movingBack && !isMelee && Math.abs(localMove.forward) >= Math.abs(localMove.right)) {
-              targetSpeed = 1.85;
+              targetSpeed = isFreeHandNow ? 2.1 : 1.85;
             } else {
-              targetSpeed = 2.65;
+              targetSpeed = isFreeHandNow ? 3.05 : 2.65;
             }
           }
         }
@@ -1117,24 +1193,28 @@ export class ArenaEngine {
       this.hero.pos.z += this.velZ * dt;
       this.arena.resolveHorizontalMovement(this.hero.pos, 0.62);
 
-      // Multi-level Dust2 Elevation + Stairs Slope Rate Tracking!
+      // Multi-level Dust2 Elevation + Stairs Slope Rate + Airborne Jump Loop Timer!
       const groundY = this.arena.getGroundHeight(this.hero.pos.x, this.hero.pos.z, this.hero.pos.y);
       if (!this.isGrounded) {
+        this.airTime += dt;
         this.verticalVel -= GRAVITY * dt;
         this.hero.pos.y += this.verticalVel * dt;
         this.smoothSlopeRate = 0;
         if (this.hero.pos.y <= groundY) {
           this.hero.pos.y = groundY;
           this.verticalVel = 0;
+          this.airTime = 0;
           this.isGrounded = true;
           this.prevGroundY = groundY;
           this.audio.playLand();
           this.hero.triggerLand(horizontalSpeed);
         }
       } else {
+        this.airTime = 0;
         if (this.hero.pos.y - groundY > 0.55) {
           this.isGrounded = false;
           this.verticalVel = 0;
+          this.airTime = 0.01;
           this.smoothSlopeRate = 0;
         } else {
           const instSlope = horizontalSpeed > 0.35 ? (groundY - this.prevGroundY) / Math.max(dt, 0.008) : 0;
@@ -1163,11 +1243,27 @@ export class ArenaEngine {
         1 - Math.exp(-dt * 12),
       );
 
+      if (
+        horizontalSpeed < 0.14 &&
+        this.isGrounded &&
+        !this.isCrouching &&
+        !isAdsNow &&
+        !isDodgingNow &&
+        this.reloadTimer <= 0 &&
+        !this.input.isFiring() &&
+        Math.abs(this.smoothYawVelocity) < 0.25
+      ) {
+        this.idleTime += dt;
+      } else {
+        this.idleTime = 0;
+      }
+
       this.audio.updateFootsteps(this.isGrounded && !isDodgingNow ? gait : "idle");
     } else {
       this.velX = 0;
       this.velZ = 0;
       this.smoothSlopeRate = 0;
+      this.idleTime = 0;
       this.audio.updateFootsteps("idle");
     }
 
@@ -1297,7 +1393,14 @@ export class ArenaEngine {
 
       if (this.fireCooldown > 0) this.fireCooldown -= dt;
 
-      if (this.input.isFiring() && this.fireCooldown <= 0 && this.reloadTimer <= 0 && !isDodgingNow) {
+      if (
+        this.input.isFiring() &&
+        !isFreeHandNow &&
+        this.fireCooldown <= 0 &&
+        this.reloadTimer <= 0 &&
+        !isDodgingNow
+      ) {
+        this.idleTime = 0;
         this.fireActiveWeapon(crosshairPoint);
       }
     }
@@ -1316,6 +1419,10 @@ export class ArenaEngine {
       isDodging: isDodgingNow,
       isAds: isAdsNow,
       isAirborne: !this.isGrounded,
+      airTime: this.airTime,
+      verticalVel: this.verticalVel,
+      idleTime: this.idleTime,
+      isFreeHand: isFreeHandNow,
       isDead: this.phase === "gameover",
       isVictory: this.phase === "victory",
       isLobby: false,
@@ -1327,6 +1434,8 @@ export class ArenaEngine {
         dt,
         this.elapsed,
         this.hero.pos,
+        this.velX,
+        this.velZ,
         this.camera.position,
         this.arena,
         this.combatPool,
@@ -1336,17 +1445,22 @@ export class ArenaEngine {
         },
         (isBoss) => this.audio.playEnemyShot(isBoss),
         (origin, radius, damage) => {
-          // Colossal Boss Ground Smash / Leap Slam Shockwave! Jump (Space) or Dodge (F) evades!
-          this.cameraShake = Math.max(this.cameraShake, 0.36);
+          this.cameraShake = Math.max(this.cameraShake, 0.4);
           this.audio.playEnemyMelee(true);
           const d = Math.hypot(this.hero.pos.x - origin.x, this.hero.pos.z - origin.z);
           const jumpHeightAboveGround =
             this.hero.pos.y - this.arena.getGroundHeight(this.hero.pos.x, this.hero.pos.z, this.hero.pos.y);
-          if (d <= radius && jumpHeightAboveGround < 0.75) {
+          if (d <= radius && jumpHeightAboveGround < 0.78) {
             this.damagePlayer(damage);
           } else if (d <= radius) {
             this.pushToast("cash", "SHOCKWAVE DODGED!");
           }
+        },
+        () => {
+          this.cameraShake = Math.max(this.cameraShake, 0.45);
+          this.audio.playEnemyMelee(true);
+          this.pushToast("chest", "☠ VORGULTH PHASE II · PLAGUE RAGE + REINFORCEMENTS!");
+          this.emitHud();
         },
       );
 
@@ -1511,16 +1625,21 @@ export class ArenaEngine {
     this.isCrouching = false;
     this.isGrounded = true;
     this.verticalVel = 0;
+    this.airTime = 0;
+    this.idleTime = 0;
     this.dodgeTimer = 0;
     this.reloadTimer = 0;
     this.input.clearAll();
     this.hero.setFirstPersonScopeHide(false);
+    this.hero.setFreeHandMode(this.activeSlot === "freehand");
 
     // Respawn on a safe Dust2 spot away from immediate danger + top up a small emergency clip if totally empty
     const safeSp = this.arena.getPlayerSpawn();
     this.hero.reset(safeSp.x, safeSp.y, safeSp.z, Math.PI);
     this.hero.triggerShieldGlow(2.6);
-    void this.hero.equipWeapon(this.activeWeaponId, true);
+    if (this.activeSlot !== "freehand") {
+      void this.hero.equipWeapon(this.activeWeaponId, true);
+    }
     if (this.reserveAmmo < 30) {
       this.reserveAmmo += 45;
     }
@@ -1721,6 +1840,9 @@ export class ArenaEngine {
       activeSlot: this.activeSlot,
       primaryWeaponId: this.primaryWeaponId,
       secondaryWeaponId: this.secondaryWeaponId,
+      meleeWeaponId: this.meleeWeaponId,
+      isFreeHand: this.activeSlot === "freehand",
+      heroAnimState: this.hero.getCurrentAnimState(),
       ammo: this.ammoByWeapon.get(def.id) ?? 0,
       magSize: def.magSize,
       reserveAmmo: this.reserveAmmo,
@@ -1729,9 +1851,10 @@ export class ArenaEngine {
       dodgeCooldown: this.dodgeCooldown,
       isDodging: this.dodgeTimer > 0,
       stance: this.stance,
-      adsActive: this.input.aimingAds && def.fireStyle !== "melee",
-      activeScopeType: def.scopeType,
-      scopeOpticalActive: this.input.aimingAds && (def.scopeType === "4x" || def.scopeType === "8x"),
+      adsActive: this.activeSlot !== "freehand" && this.input.aimingAds && def.fireStyle !== "melee",
+      activeScopeType: this.activeSlot === "freehand" ? "none" : def.scopeType,
+      scopeOpticalActive:
+        this.activeSlot !== "freehand" && this.input.aimingAds && (def.scopeType === "4x" || def.scopeType === "8x"),
       mobileSprintLocked: this.input.mobileSprintLock,
       isFiring: this.input.isFiring(),
       camYawDeg: Math.round((this.camYaw * 180) / Math.PI),

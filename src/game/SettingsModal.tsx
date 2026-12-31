@@ -37,6 +37,8 @@ const KEY_ORDER: KeyAction[] = [
   "swapWeapon",
   "primarySlot",
   "secondarySlot",
+  "freeHandSlot",
+  "meleeSlot",
   "toggleCursor",
   "pause",
 ];
@@ -126,6 +128,27 @@ export function SettingsModal({
             >
               <span className="arena-switch-thumb" />
               <span className="arena-switch-text">{settings.toggleScope ? "ON" : "OFF"}</span>
+            </button>
+          </div>
+
+          <div className="arena-toggle-row">
+            <div className="arena-toggle-copy">
+              <strong>Auto-Rotate Landscape (Mobile)</strong>
+              <span>
+                {settings.autoRotateLandscape
+                  ? "ON — Automatically rotates into widescreen Battle Royale landscape on mobile launch"
+                  : "OFF — Keeps standard portrait orientation on mobile"}
+              </span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.autoRotateLandscape}
+              className={`arena-switch-btn${settings.autoRotateLandscape ? " is-on" : ""}`}
+              onClick={() => onChange({ ...settings, autoRotateLandscape: !settings.autoRotateLandscape })}
+            >
+              <span className="arena-switch-thumb" />
+              <span className="arena-switch-text">{settings.autoRotateLandscape ? "ON" : "OFF"}</span>
             </button>
           </div>
 

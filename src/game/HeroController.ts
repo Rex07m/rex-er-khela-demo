@@ -7,6 +7,8 @@ import { SCOPE_URLS, WEAPON_BY_ID } from "./weaponsData";
 
 export type HeroAnimState =
   | "idle"
+  | "rifle_idle_rest"
+  | "free_hand_idle"
   | "orc_idle"
   | "walk"
   | "walk_back"
@@ -43,7 +45,8 @@ export type HeroAnimState =
   | "jump_rifle"
   | "jump_rifle_land"
   | "jump_melee"
-  | "jump_free";
+  | "jump_free"
+  | "jump_loop";
 
 export interface HeroUpdateInput {
   dt: number;
@@ -59,6 +62,10 @@ export interface HeroUpdateInput {
   isDodging: boolean;
   isAds: boolean;
   isAirborne: boolean;
+  airTime: number; // seconds continuously airborne (triggers Jump_Loop when jumping/falling for long!)
+  verticalVel: number;
+  idleTime: number; // seconds continuously standing idle (triggers Rifle_Idle at >= 10s!)
+  isFreeHand: boolean; // Slot 3: unarmed fast run + free_hand_Idle!
   isDead: boolean;
   isVictory: boolean;
   isLobby: boolean;
@@ -137,6 +144,7 @@ export class HeroController {
   private readonly scopeTemplates = new Map<Exclude<ScopeType, "none">, THREE.Object3D>();
   private activeWeaponId: WeaponId = "assault_m4";
   private activeWeaponObj: THREE.Object3D | null = null;
+  private freeHandActive = false;
   private firstPersonScopeHidden = false;
 
   private recoilPos = 0;
@@ -235,8 +243,8 @@ export class HeroController {
     this.weaponContainer.visible = false;
     this.transitionTo("orc_idle", { hardReset: true });
 
-    await Promise.all(
-      (Object.entries(SCOPE_URLS) as Array<[Exclude<ScopeType, "none">, string]>).map(async ([scopeKey, url]) => {
+    await Promise.all([
+      ...(Object.entries(SCOPE_URLS) as Array<[Exclude<ScopeType, "none">, string]>).map(async ([scopeKey, url]) => {
         try {
           const sGltf = await this.loader.loadAsync(url);
           sGltf.scene.traverse((c) => {
@@ -250,16 +258,38 @@ export class HeroController {
           // Non-fatal scope fallback
         }
       }),
-    );
+      // Load lightweight extracted Mixamo clips (Rifle_Idle, Jump_Loop, free_hand_Idle)
+      (async () => {
+        try {
+          const res = await fetch(assetUrl("/models/hero_extra_anims.json"));
+          if (!res.ok || !this.mixer) return;
+          const json = (await res.json()) as { clips?: unknown[] };
+          if (!Array.isArray(json.clips)) return;
+          for (const rawClip of json.clips) {
+            const clip = THREE.AnimationClip.parse(rawClip as Parameters<typeof THREE.AnimationClip.parse>[0]);
+            const action = this.mixer.clipAction(clip);
+            this.actions.set(clip.name.toLowerCase(), action);
+          }
+        } catch {
+          // Non-fatal extra animation pack guard
+        }
+      })(),
+    ]);
 
     await this.equipWeapon(initialWeapon, false);
+  }
+
+  setFreeHandMode(active: boolean): void {
+    this.freeHandActive = active;
+    this.isReloadingAnim = false;
+    this.weaponContainer.visible = !active && !this.firstPersonScopeHidden && this.currentState !== "orc_idle" && this.currentState !== "dance";
   }
 
   setFirstPersonScopeHide(hidden: boolean): void {
     if (this.firstPersonScopeHidden === hidden) return;
     this.firstPersonScopeHidden = hidden;
     if (this.modelRoot) this.modelRoot.visible = !hidden;
-    if (hidden) {
+    if (hidden || this.freeHandActive) {
       this.weaponContainer.visible = false;
     } else if (this.currentState !== "orc_idle" && this.currentState !== "dance") {
       this.weaponContainer.visible = true;
@@ -300,6 +330,7 @@ export class HeroController {
     }
     this.activeWeaponObj = obj;
     this.weaponContainer.add(obj);
+    this.freeHandActive = false;
     this.weaponContainer.visible = showInHand && !this.firstPersonScopeHidden;
     this.equipBlend = 0;
     this.isReloadingAnim = false;
@@ -307,6 +338,10 @@ export class HeroController {
 
   setWeaponVisible(visible: boolean): void {
     this.weaponContainer.visible = visible;
+  }
+
+  getCurrentAnimState(): HeroAnimState {
+    return this.currentState;
   }
 
   enterLobbyPose(x: number, y: number, z: number, faceYaw = 0.25): void {
@@ -324,6 +359,7 @@ export class HeroController {
     this.hitFlashTimer = 0;
     this.shieldFlashTimer = 0;
     this.invincibleAuraActive = false;
+    this.freeHandActive = false;
     this.weaponPoseInitialized = false;
     this.weaponContainer.visible = false;
     this.setEmissiveHex(0x000000, 0);
@@ -405,18 +441,18 @@ export class HeroController {
   triggerJump(): void {
     if (this.currentState === "death") return;
     this.isReloadingAnim = false;
-    if (!this.weaponContainer.visible) {
-      this.actionLockTimer = 0.72;
-      this.transitionTo("jump_free", { fade: 0.09, restart: true, timeScale: 0.42 });
+    if (this.freeHandActive || !this.weaponContainer.visible) {
+      this.actionLockTimer = 0.34;
+      this.transitionTo("jump_free", { fade: 0.08, restart: true, timeScale: 0.56 });
       return;
     }
     const def = WEAPON_BY_ID[this.activeWeaponId];
     if (def.handMode === "right_melee") {
-      this.actionLockTimer = 0.72;
-      this.transitionTo("jump_melee", { fade: 0.1, restart: true, timeScale: 0.42 });
+      this.actionLockTimer = 0.34;
+      this.transitionTo("jump_melee", { fade: 0.09, restart: true, timeScale: 0.56 });
     } else {
-      this.actionLockTimer = 0.72;
-      this.transitionTo("jump_rifle", { fade: 0.08, restart: true, timeScale: 0.34 });
+      this.actionLockTimer = 0.34;
+      this.transitionTo("jump_rifle", { fade: 0.08, restart: true, timeScale: 0.48 });
     }
   }
 
@@ -424,13 +460,14 @@ export class HeroController {
     if (this.currentState === "death") return;
     const def = WEAPON_BY_ID[this.activeWeaponId];
     if (
+      !this.freeHandActive &&
       this.weaponContainer.visible &&
       (def.handMode === "two_hand_rifle" || def.handMode === "right_pistol")
     ) {
       this.actionLockTimer = horizontalSpeed > 3.2 ? 0.16 : 0.24;
       this.transitionTo("jump_rifle_land", { fade: 0.08, restart: true, timeScale: 0.78 });
     } else {
-      this.actionLockTimer = Math.min(this.actionLockTimer, 0.1);
+      this.actionLockTimer = Math.min(this.actionLockTimer, 0.08);
     }
   }
 
@@ -534,6 +571,7 @@ export class HeroController {
   }
 
   private getIdleStateForActiveWeapon(): HeroAnimState {
+    if (this.freeHandActive) return "free_hand_idle";
     if (!this.weaponContainer.visible) return "orc_idle";
     const mode = WEAPON_BY_ID[this.activeWeaponId].handMode;
     if (mode === "right_melee") return "sword_idle";
@@ -556,7 +594,7 @@ export class HeroController {
     const mode = WEAPON_BY_ID[this.activeWeaponId].handMode;
     const moving = input.horizontalSpeed > 0.2;
     const turning = !moving && Math.abs(input.yawVelocity) > 0.72;
-    const { localFwd, localRight, isCrouching, isSprinting, isAds, slopeRate } = input;
+    const { localFwd, localRight, isCrouching, isSprinting, isAds, slopeRate, isFreeHand, idleTime } = input;
 
     // AUTOMATIC STAIRS / RAMP CLIMBING & DESCENDING ANIMATIONS (Ascending Stairs / Running Up Stairs / Descending Stairs)!
     if (moving && !isCrouching && !isAds && localFwd > 0.15) {
@@ -568,7 +606,32 @@ export class HeroController {
       }
     }
 
-    // MELEE WEAPONS (Katana, Fire Axe, Knife, Frying Pan)
+    // SLOT 3 — FREE HAND UNARMED FAST RUN & FREE HAND IDLE!
+    if (isFreeHand) {
+      if (isCrouching) {
+        if (moving) {
+          if (localFwd < -0.28) return "crouch_walk_back_right";
+          if (localRight < -0.3) return "crouch_walk_fwd_left";
+          return "crouch_walk_fwd";
+        }
+        return "crouch";
+      }
+      if (moving) {
+        if (isSprinting) {
+          return this.pick8WaySprintState(localFwd, localRight);
+        }
+        if (localFwd < -0.35 && Math.abs(localFwd) >= Math.abs(localRight)) {
+          return "walk_back";
+        }
+        return "walk";
+      }
+      if (turning) {
+        return input.yawVelocity > 0 ? "stand_turn_left" : "stand_turn_right";
+      }
+      return "free_hand_idle";
+    }
+
+    // SLOT 4 — MELEE WEAPONS (Katana, Fire Axe, Knife, Frying Pan)
     if (mode === "right_melee") {
       if (isCrouching) {
         if (moving) {
@@ -582,7 +645,7 @@ export class HeroController {
       return "sword_idle";
     }
 
-    // RIFLES & SIDEARMS
+    // SLOTS 1 & 2 — RIFLES & SIDEARMS
     if (isCrouching) {
       if (moving) {
         if (localFwd < -0.28) return "crouch_walk_back_right";
@@ -610,6 +673,11 @@ export class HeroController {
 
     if (turning) {
       return input.yawVelocity > 0 ? "stand_turn_left" : "stand_turn_right";
+    }
+
+    // 10-SECOND RIFLE REST IDLE (Rifle_Idle.fbx) when REX stays standing idle with a gun for >= 10s!
+    if (!isAds && idleTime >= 10.0) {
+      return "rifle_idle_rest";
     }
 
     return "idle";
@@ -654,7 +722,16 @@ export class HeroController {
     if (isLobby) {
       this.transitionTo("orc_idle", { fade: 0.2 });
     } else if (!isDead && !isVictory) {
-      if (this.actionLockTimer > 0) {
+      // Mid-air / long fall Jump Loop (Jump_Loop.fbx)!
+      const shouldJumpLoop =
+        isAirborne &&
+        !isDodging &&
+        (input.airTime > 0.34 || (input.airTime > 0.16 && input.verticalVel < -3.0));
+
+      if (shouldJumpLoop) {
+        this.actionLockTimer = 0;
+        this.transitionTo("jump_loop", { fade: 0.14, timeScale: 1.0 });
+      } else if (this.actionLockTimer > 0) {
         this.actionLockTimer -= dt;
         if (this.actionLockTimer <= 0) {
           this.isReloadingAnim = false;
@@ -662,16 +739,18 @@ export class HeroController {
       } else if (!isAirborne && !isDodging) {
         const desired = this.pickLocomotionState(input);
         const fadeDur =
-          desired === "stairs_up" || desired === "stairs_down" || desired === "stairs_run_up"
-            ? 0.15
-            : desired === "stand_turn_left" ||
-                desired === "stand_turn_right" ||
-                desired === "turn_left" ||
-                desired === "turn_right"
-              ? 0.16
-              : this.isCrouchState(desired) !== this.isCrouchState(this.currentState)
-                ? 0.22
-                : 0.18;
+          desired === "rifle_idle_rest" || desired === "free_hand_idle"
+            ? 0.4
+            : desired === "stairs_up" || desired === "stairs_down" || desired === "stairs_run_up"
+              ? 0.15
+              : desired === "stand_turn_left" ||
+                  desired === "stand_turn_right" ||
+                  desired === "turn_left" ||
+                  desired === "turn_right"
+                ? 0.16
+                : this.isCrouchState(desired) !== this.isCrouchState(this.currentState)
+                  ? 0.22
+                  : 0.18;
 
         this.transitionTo(desired, { fade: fadeDur });
 
@@ -703,7 +782,14 @@ export class HeroController {
     }
 
     const allowSpineAim =
-      !isLobby && !isDead && !isVictory && !this.isReloadingAnim && this.currentState !== "dodge_roll";
+      !isLobby &&
+      !isDead &&
+      !isVictory &&
+      !this.isReloadingAnim &&
+      !this.freeHandActive &&
+      this.currentState !== "rifle_idle_rest" &&
+      this.currentState !== "jump_loop" &&
+      this.currentState !== "dodge_roll";
     const targetPitch = allowSpineAim ? THREE.MathUtils.clamp(-input.camPitch * 0.42, -0.28, 0.28) : 0;
     this.smoothSpinePitch = THREE.MathUtils.lerp(this.smoothSpinePitch, targetPitch, Math.min(1, dt * 12));
     if (Math.abs(this.smoothSpinePitch) > 0.002) {
@@ -765,6 +851,9 @@ export class HeroController {
       !isDead &&
       !isVictory &&
       !this.isReloadingAnim &&
+      !this.freeHandActive &&
+      this.currentState !== "rifle_idle_rest" &&
+      this.currentState !== "jump_loop" &&
       this.currentState !== "dodge_roll" &&
       this.currentState !== "jump_rifle" &&
       this.currentState !== "jump_rifle_land" &&
